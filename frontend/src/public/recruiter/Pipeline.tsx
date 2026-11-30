@@ -259,7 +259,8 @@ export function PipelinePage({ org }: { org: string | null }) {
   const [orgStages, setOrgStages] = useState<Stage[]>([]);
   const [failure, setFailure] = useState<Failure>(null);
   const [announcement, setAnnouncement] = useState("");
-  const [dragging, setDragging] = useState<{ card: PipelineCard; from: Stage } | null>(null);
+  // A ref, not state: the browser fires dragover before React re-renders after dragstart.
+  const dragging = useRef<{ card: PipelineCard; from: Stage } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
   const menuButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -327,7 +328,7 @@ export function PipelinePage({ org }: { org: string | null }) {
   function dropOn(stage: Stage) {
     return {
       onDragOver: (event: DragEvent<HTMLElement>) => {
-        if (!dragging || dragging.from.id === stage.id) return;
+        if (!dragging.current || dragging.current.from.id === stage.id) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
         setOver(stage.id);
@@ -336,8 +337,9 @@ export function PipelinePage({ org }: { org: string | null }) {
       onDrop: (event: DragEvent<HTMLElement>) => {
         event.preventDefault();
         setOver(null);
-        if (dragging && dragging.from.id !== stage.id) void move(dragging.card, dragging.from, stage);
-        setDragging(null);
+        const dragged = dragging.current;
+        dragging.current = null;
+        if (dragged && dragged.from.id !== stage.id) void move(dragged.card, dragged.from, stage);
       },
     };
   }
@@ -390,8 +392,8 @@ export function PipelinePage({ org }: { org: string | null }) {
                           stage={stage}
                           stages={stages}
                           onMove={(item, from, to) => void move(item, from, to)}
-                          onDragStart={(item, from) => setDragging({ card: item, from })}
-                          onDragEnd={() => { setDragging(null); setOver(null); }}
+                          onDragStart={(item, from) => { dragging.current = { card: item, from }; }}
+                          onDragEnd={() => { dragging.current = null; setOver(null); }}
                           buttonRef={(node) => { if (node) menuButtons.current.set(card.match_id, node); else menuButtons.current.delete(card.match_id); }}
                           historyVersion={historyVersion}
                         />
