@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Briefcase, Trash2 } from "lucide-react";
 import { Badge, Skeleton, StatusPill } from "../../components/ui";
@@ -11,7 +11,9 @@ import type { Failure } from "../candidate/shared";
 import { recruiterApi } from "./api";
 import type { JobStatus, OrgJobDetail, OrgJobSummary, Visibility } from "./api";
 import { ImportCard, ReviewQueue } from "./Import";
-import { RankingView, useRecruiterError } from "./Ranking";
+import { RankingView } from "./Ranking";
+import { useRecruiterError } from "./errors";
+import { JobTabs } from "./Pipeline";
 import "./recruiter.css";
 
 export function JobsPage({ org }: { org: string | null }) {
@@ -131,6 +133,7 @@ export function JobPage({ org }: { org: string | null }) {
   const toFailure = useRecruiterError();
   const navigate = useNavigate();
   const { id = "" } = useParams();
+  const [params] = useSearchParams();
   const [job, setJob] = useState<OrgJob | null>(null);
   const [failure, setFailure] = useState<Failure>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -173,6 +176,7 @@ export function JobPage({ org }: { org: string | null }) {
             <div><h2 className="candidate-title">{job.title || t("recruiter.jobs.untitled")}</h2></div>
             <button type="button" className="button ghost" onClick={() => void remove()}><Trash2 size={15} aria-hidden="true" />{t("recruiter.job.delete")}</button>
           </div>
+          <JobTabs jobId={job.id} />
           <div className="account-grid">
             <Criteria<OrgJob>
               key={job.id}
@@ -188,7 +192,7 @@ export function JobPage({ org }: { org: string | null }) {
                 <ImportCard org={org} jobId={job.id} onProgress={bump} />
                 <ReviewQueue org={org} jobId={job.id} refreshKey={refreshKey} onChange={bump} />
               </div>
-              <RankingView org={org} jobId={job.id} refreshKey={refreshKey} />
+              <RankingView org={org} jobId={job.id} refreshKey={refreshKey} initialMatch={params.get("match")} />
             </>
           ) : (
             <Notice tone="info">{t("recruiter.job.criteriaFirst")}</Notice>
