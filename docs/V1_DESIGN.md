@@ -633,6 +633,8 @@ Chaque phase est livrable et testable seule. Elle se termine par un tag, une CI 
 
 ### Phase 9 — Pipeline, comparaison, rapports (v0.11.0)
 
+*Livrée sur `feat/v1-phase9` ; écarts assumés (PDF rendu par PyMuPDF au lieu de WeasyPrint, checkpoints LangGraph exportés et scellés à chaque exécution au lieu d'un checkpointer Postgres, réglage des étapes dans la page Pipeline) : [pipeline_phase9.md](pipeline_phase9.md).*
+
 - **Périmètre** :
   - Kanban avec alternative clavier ;
   - étapes configurables et historique ;
