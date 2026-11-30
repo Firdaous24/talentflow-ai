@@ -7,11 +7,14 @@ address is kept in memory by the limiter.
 
 import hashlib
 import math
+import os
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from app.core.config import ConfigurationError
 
 
 @dataclass(frozen=True)
@@ -60,15 +63,38 @@ class RateLimiter:
                 self._hits.pop(self._key(scope, subject), None)
 
 
+ENV_PREFIX = "RATE_LIMIT_"
+
+
+def configured(name: str, default: tuple[Rule, ...]) -> tuple[Rule, ...]:
+    """The policy `name`, overridable by `RATE_LIMIT_<name>` (e.g. "5/60,20/3600": hits per
+    window in seconds). Unset or empty keeps the default. Defaults are the production
+    values; only the E2E Compose override (compose.e2e.yaml) raises some of them."""
+    raw = os.environ.get(ENV_PREFIX + name, "").strip()
+    if not raw:
+        return default
+    rules = []
+    for part in raw.split(","):
+        limit, separator, window = part.strip().partition("/")
+        try:
+            rule = Rule(int(limit), float(window))
+        except ValueError:
+            rule = None
+        if not separator or rule is None or rule.limit < 1 or not 0 < rule.window_seconds <= 31 * 86400:
+            raise ConfigurationError(f"{ENV_PREFIX}{name} must look like 10/3600 (hits/seconds), comma-separated.")
+        rules.append(rule)
+    return tuple(rules)
+
+
 # Policies from the design document (§6): login 5/min and 20/h per account on failures.
-LOGIN_FAILURES_PER_ACCOUNT = (Rule(5, 60), Rule(20, 3600))
-LOGIN_ATTEMPTS_PER_CLIENT = (Rule(30, 60),)
-REGISTRATIONS_PER_CLIENT = (Rule(10, 3600),)
-EMAILS_PER_ACCOUNT = (Rule(3, 3600),)
+LOGIN_FAILURES_PER_ACCOUNT = configured("LOGIN_FAILURES_PER_ACCOUNT", (Rule(5, 60), Rule(20, 3600)))
+LOGIN_ATTEMPTS_PER_CLIENT = configured("LOGIN_ATTEMPTS_PER_CLIENT", (Rule(30, 60),))
+REGISTRATIONS_PER_CLIENT = configured("REGISTRATIONS_PER_CLIENT", (Rule(10, 3600),))
+EMAILS_PER_ACCOUNT = configured("EMAILS_PER_ACCOUNT", (Rule(3, 3600),))
 # Candidate space (phase 7): uploads 20/min per account (design §6), plus a daily ceiling.
-CV_UPLOADS_PER_ACCOUNT = (Rule(20, 60), Rule(100, 86400))
-JOB_ANALYSES_PER_ACCOUNT = (Rule(30, 60), Rule(300, 86400))
+CV_UPLOADS_PER_ACCOUNT = configured("CV_UPLOADS_PER_ACCOUNT", (Rule(20, 60), Rule(100, 86400)))
+JOB_ANALYSES_PER_ACCOUNT = configured("JOB_ANALYSES_PER_ACCOUNT", (Rule(30, 60), Rule(300, 86400)))
 # Recruiter space (phase 8): bulk imports, 3 batches per hour per organization (design §6).
-IMPORT_BATCHES_PER_ORGANIZATION = (Rule(3, 3600),)
+IMPORT_BATCHES_PER_ORGANIZATION = configured("IMPORT_BATCHES_PER_ORGANIZATION", (Rule(3, 3600),))
 
 limiter = RateLimiter()

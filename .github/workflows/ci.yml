@@ -97,3 +97,4 @@ jobs:
           docker compose config --quiet
           docker compose -f docker-compose.yml -f compose.dev.yaml config --quiet
           docker compose -f docker-compose.yml -f compose.test.yaml config --quiet
+          docker compose -f docker-compose.yml -f compose.e2e.yaml config --quiet

@@ -52,7 +52,9 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
   un montage `/fixtures` ; `comparison-workflow-smoke.mjs` avec `-e NATIVE_MOUSE=1`). `auth-smoke.mjs` lit les e-mails dans Mailpit.
   Captures : `screenshots-phase6.mjs` (écrans publics), `screenshots-phase7.mjs` (espace candidat) et `screenshots-phase8.mjs`
   (espace recruteur) avec `-v <dossier>:/out`. Les E2E et captures suppriment les comptes fictifs qu'ils créent.
-  L'inscription est limitée à 10 par heure et par client (en mémoire) : redémarrer `backend` avant d'enchaîner beaucoup de scripts.
+  L'inscription est limitée à 10 par heure et par client (en mémoire). Pour enchaîner les scripts, démarrer `backend` avec l'override
+  dédié : `docker compose -f docker-compose.yml -f compose.e2e.yaml up -d --wait backend`, puis revenir aux valeurs par défaut avec
+  `docker compose up -d --wait backend`. Les limites se règlent par `RATE_LIMIT_<NOM>` (ex. `10/3600`) : jamais dans `docker-compose.yml`.
   Sous Git Bash, préfixer `MSYS_NO_PATHCONV=1` dès qu'un argument est un chemin Linux (`-v …:/out`, `--build-arg LOCK_FILE=/dev/null`).
 - **Interdit sans accord explicite** : `docker compose down --volumes`, tout `prune`, toute suppression de volume.
 

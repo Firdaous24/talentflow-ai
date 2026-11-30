@@ -67,7 +67,11 @@ Erreurs au format `{"detail": {"code", "message"}}` :
   - échecs de connexion : 5 par minute et 20 par heure par compte ;
   - tentatives de connexion : 30 par minute par client ;
   - inscriptions : 10 par heure par client ;
-  - e-mails : 3 par heure par adresse.
+  - e-mails : 3 par heure par adresse ;
+  - chaque politique se règle par une variable `RATE_LIMIT_<NOM>` (par exemple `RATE_LIMIT_REGISTRATIONS_PER_CLIENT=10/3600`,
+    plusieurs fenêtres séparées par des virgules). Les valeurs par défaut sont celles ci-dessus ; une valeur invalide empêche le démarrage.
+    Seul l'override `compose.e2e.yaml`, réservé aux E2E locaux, relève les limites d'inscription et de connexion par client :
+    la configuration Compose par défaut n'en définit aucune (vérifié par un test).
 - **Énumération** : inscription, renvoi et oubli de mot de passe répondent 202 de façon identique. Une inscription sur une adresse existante envoie un e-mail d'avertissement au titulaire.
 - **Frontière locale** : le contrôle `Host`/`Origin` et la limite JSON de 1 Mio s'appliquent aussi à `/api/v2`. Un nom d'hôte en ligne ne s'ajoute qu'explicitement, via `TALENTFLOW_ALLOWED_HOSTS`.
 - **En-têtes** :
