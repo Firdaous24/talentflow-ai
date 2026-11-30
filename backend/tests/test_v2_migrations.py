@@ -33,6 +33,37 @@ def test_upgrade_downgrade_upgrade_is_clean(engine, migrated_database):
     assert set(V2_TABLES) <= tables(engine)
 
 
+def test_existing_organizations_and_matches_enter_the_default_pipeline(engine):
+    """Revision 0004 gives every organization the default stages and puts existing matches in the first one."""
+    config = alembic_config()
+    command.downgrade(config, "0003")
+    try:
+        with engine.begin() as connection:
+            org = connection.scalar(text("INSERT INTO organizations (id, name) VALUES (gen_random_uuid(), 'Legacy Org') RETURNING id"))
+            profile = connection.scalar(text("INSERT INTO candidate_profiles (id, origin, organization_id, expires_at) VALUES (gen_random_uuid(), 'imported', :org, now() + interval '90 days') RETURNING id"), {"org": org})
+            version = connection.scalar(text("INSERT INTO cv_versions (id, candidate_profile_id, number, page_count, extracted_text_enc, parsed_enc) VALUES (gen_random_uuid(), :profile, 1, 1, '\\x00', '\\x00') RETURNING id"), {"profile": profile})
+            job = connection.scalar(text("INSERT INTO job_offers (id, organization_id, source_text, analysis) VALUES (gen_random_uuid(), :org, 'Fictional post', '{}') RETURNING id"), {"org": org})
+            connection.execute(
+                text("INSERT INTO matches (id, organization_id, job_offer_id, candidate_profile_id, cv_version_id, source, alias_number, status, created_at) VALUES (gen_random_uuid(), :org, :job, :profile, :version, 'import', 1, 'pending', now() - interval '3 days')"),
+                {"org": org, "job": job, "profile": profile, "version": version},
+            )
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            stages = connection.execute(text("SELECT key, position FROM pipeline_stages WHERE organization_id = :org ORDER BY position"), {"org": org}).all()
+            assert [tuple(row) for row in stages] == [("new", 1), ("shortlisted", 2), ("interview", 3), ("decision", 4)]
+            placed = connection.execute(text("SELECT pipeline_stages.key, matches.stage_changed_at = matches.created_at FROM matches JOIN pipeline_stages ON pipeline_stages.id = matches.pipeline_stage_id")).all()
+            assert [tuple(row) for row in placed] == [("new", True)]
+            assert connection.scalar(text("SELECT count(*) FROM pipeline_events")) == 0  # Entering the pipeline is not a move.
+        command.downgrade(config, "0003")
+        with engine.connect() as connection:
+            assert connection.scalar(text("SELECT count(*) FROM matches")) == 1
+            assert "pipeline_stages" not in tables(engine)
+    finally:
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE organizations CASCADE"))
+
+
 def test_models_and_migrations_do_not_drift(engine):
     with engine.connect() as connection:
         context = MigrationContext.configure(connection, opts={"compare_type": True})

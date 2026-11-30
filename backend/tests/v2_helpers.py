@@ -93,7 +93,7 @@ def import_files(client: TestClient, org: str, job: str, pdfs: list[bytes]) -> t
 
 
 def run_worker(database_url: str) -> dict[str, int]:
-    """Drain the queue as the worker would, until nothing is left to parse or compute."""
+    """Drain the queue as the worker would, until nothing is left to parse, compute or render."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
@@ -101,13 +101,13 @@ def run_worker(database_url: str) -> dict[str, int]:
     from app.worker import drain
 
     engine = create_engine(database_url)
-    total = {"files": 0, "matches": 0}
+    total = {"files": 0, "matches": 0, "reports": 0}
     try:
         with Session(engine) as session:
             while True:
                 done = drain(session, master_key(), max_files=50)
                 total = {key: total[key] + done[key] for key in total}
-                if not done["files"] and not done["matches"]:
+                if not any(done.values()):
                     return total
     finally:
         engine.dispose()

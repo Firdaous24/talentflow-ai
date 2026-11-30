@@ -7,6 +7,7 @@ from app.api.v2.applications import router as applications_router
 from app.api.v2.auth import router as auth_router
 from app.api.v2.candidate import overview_router as candidate_overview_router
 from app.api.v2.candidate import router as candidate_router
+from app.api.v2.pipeline import router as pipeline_router
 from app.api.v2.recruiter import router as recruiter_router
 from app.api.v2.spaces import router as spaces_router
 
@@ -17,6 +18,7 @@ router.include_router(spaces_router)
 router.include_router(candidate_router)
 router.include_router(candidate_overview_router)
 router.include_router(recruiter_router)
+router.include_router(pipeline_router)
 router.include_router(applications_router)
 
 # Routes reachable without a session. Everything else answers 401 when signed out.
