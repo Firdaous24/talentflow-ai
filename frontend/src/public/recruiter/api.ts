@@ -65,7 +65,61 @@ export function recruiterApi(org: string) {
     ranking: (job: string) => call<Ranking>("GET", `${base}/jobs/${job}/ranking`),
     match: (id: string) => call<MatchDetail>("GET", `${base}/matches/${id}`),
     reveal: (id: string, reason: RevealReason, note: string) => call<MatchDetail>("POST", `${base}/matches/${id}/reveal`, { reason, note }),
+    // Phase 9: pipeline, comparison of two candidates, PDF reports, guided LangGraph review.
+    stages: () => call<Stage[]>("GET", `${base}/pipeline-stages`),
+    createStage: (name: string) => call<Stage>("POST", `${base}/pipeline-stages`, { name }),
+    updateStage: (id: string, patch: { name?: string; position?: number }) => call<Stage>("PATCH", `${base}/pipeline-stages/${id}`, patch),
+    deleteStage: (id: string) => call<null>("DELETE", `${base}/pipeline-stages/${id}`),
+    pipeline: (job: string) => call<Pipeline>("GET", `${base}/jobs/${job}/pipeline`),
+    move: (match: string, fromStage: string, toStage: string) => call<MoveResult>("PATCH", `${base}/matches/${match}/stage`, { from_stage_id: fromStage, to_stage_id: toStage }),
+    history: (match: string) => call<MatchHistory>("GET", `${base}/matches/${match}/history`),
+    compare: (job: string, a: string, b: string) => call<TwoCandidateComparison>("GET", `${base}/jobs/${job}/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
+    requestReport: (match: string, locale: "fr" | "en") => call<Report>("POST", `${base}/matches/${match}/reports`, { locale }),
+    reports: (match: string) => call<Report[]>("GET", `${base}/matches/${match}/reports`),
+    report: (id: string) => call<Report>("GET", `${base}/reports/${id}`),
+    reportUrl: (id: string) => `${base}/reports/${id}/pdf`,
+    workflow: (match: string) => call<{ run: WorkflowRun | null }>("GET", `${base}/matches/${match}/workflow`),
+    startWorkflow: (match: string) => call<WorkflowRun>("POST", `${base}/matches/${match}/workflow`),
+    acknowledgeWorkflow: (match: string) => call<WorkflowRun>("POST", `${base}/matches/${match}/workflow/resume`, { acknowledged: true }),
+    cancelWorkflow: (match: string) => call<WorkflowRun>("POST", `${base}/matches/${match}/workflow/cancel`),
   };
+}
+
+export type StageKey = "new" | "shortlisted" | "interview" | "decision";
+export interface Stage { id: string; key: StageKey | null; name: string | null; position: number; match_count: number }
+export interface PipelineCard { match_id: string; alias: number; source: "import" | "application"; status: "pending" | "current"; counts: Counts | null; identity_revealed: boolean; stage_changed_at: string }
+export interface Pipeline { job_id: string; notice: string; card_order: string; columns: { stage: Stage; cards: PipelineCard[] }[] }
+export interface StageLabel { key: StageKey | null; name: string | null }
+export interface PipelineEvent { id: string; at: string; actor_email: string | null; from_stage: StageLabel; to_stage: StageLabel }
+export interface MoveResult { card: PipelineCard; event: PipelineEvent }
+export interface MatchHistory { match_id: string; entered_at: string; events: PipelineEvent[] }
+export interface CompareSide { match_id: string; alias: number; source: "import" | "application"; counts: Counts; identity_revealed: boolean }
+export interface CompareCell { status: RequirementComparison["status"]; candidate_evidence: RequirementComparison["candidate_evidence"] }
+export interface CompareRow {
+  requirement_id: string;
+  requirement_text: string;
+  category: RequirementComparison["category"];
+  classification: RequirementComparison["classification"];
+  origin: RequirementComparison["origin"];
+  job_evidence: RequirementComparison["job_evidence"];
+  a: CompareCell;
+  b: CompareCell;
+}
+export interface TwoCandidateComparison { job_id: string; notice: string; a: CompareSide; b: CompareSide; rows: CompareRow[]; job_source_text: string }
+export interface Report { id: string; match_id: string; status: "queued" | "rendering" | "ready" | "failed"; locale: "fr" | "en"; include_identity: boolean; page_count: number | null; error_code: string | null; created_at: string; completed_at: string | null; expires_at: string }
+export type WorkflowStatus = "waiting_for_review" | "completed" | "blocked" | "failed" | "cancelled" | "stale";
+export interface WorkflowRun {
+  id: string;
+  match_id: string;
+  status: WorkflowStatus;
+  current_node: string | null;
+  human_review_status: string;
+  steps: { node: string; status: "completed" | "pending" | "waiting_for_review" | "failed" | "cancelled" }[];
+  errors: { code: string; node: string | null }[];
+  started_at: string;
+  updated_at: string;
+  acknowledged_at: string | null;
+  acknowledged_by_email: string | null;
 }
 
 export interface PublicJob { id: string; title: string | null; organization: string; requirement_count: number; applied: boolean }
