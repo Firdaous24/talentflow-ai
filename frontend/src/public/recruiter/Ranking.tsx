@@ -176,7 +176,7 @@ function EvidencePanel({ org, matchId, filter, setFilter, onClose, onRevealed }:
             </p>
           )}
           <div className="coverage-list">
-            {shown.map((item) => <Criterion key={item.requirement_id} item={item} source={detail.job_source_text} cvLabel={t("recruiter.evidence.cvSide")} />)}
+            {shown.map((item) => <Criterion key={item.requirement_id} item={item} source={detail.job_source_text} cvLabel={t("recruiter.evidence.cvSide")} emptyLabel={t("recruiter.evidence.noCvEvidence")} />)}
           </div>
           {detail.identity ? (
             <div className="identity-card" role="group" aria-label={t("recruiter.reveal.identity")}>

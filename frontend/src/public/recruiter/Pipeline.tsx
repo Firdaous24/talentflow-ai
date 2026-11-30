@@ -78,7 +78,13 @@ function MoveMenu({ card, current, stages, onMove, buttonRef }: { card: Pipeline
   }
 
   return (
-    <div className="move-menu">
+    <div
+      className="move-menu"
+      onBlur={(event) => {
+        // Focus left the button and its menu (click elsewhere, Tab): close without moving anyone.
+        if (open && !event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
       <button
         ref={(node) => { button.current = node; buttonRef(node); }}
         type="button"

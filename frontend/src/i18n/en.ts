@@ -454,6 +454,7 @@ export const en: Shape<typeof fr> = {
       title: "Evidence · Candidate A-{{alias}}",
       close: "Close the evidence",
       cvSide: "In the CV (qualifications only)",
+      noCvEvidence: "No passage of this CV documents this criterion.",
       filtered: "{{count}} criterion(s) shown",
       showAll: "All criteria",
     },

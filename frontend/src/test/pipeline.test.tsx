@@ -106,6 +106,11 @@ describe("Recruiter pipeline (phase 9)", () => {
     await screen.findByRole("menu", { name: "Déplacer Candidat·e A-2 vers" });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
+    // Clicking elsewhere closes it too, without moving anyone.
+    await user.click(within(interview).getByRole("button", { name: "Déplacer Candidat·e A-2 vers…" }));
+    await screen.findByRole("menu", { name: "Déplacer Candidat·e A-2 vers" });
+    await user.click(screen.getByRole("heading", { name: "Entretien" }));
+    expect(screen.queryByRole("menu")).toBeNull();
     expect(calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
   });
 
