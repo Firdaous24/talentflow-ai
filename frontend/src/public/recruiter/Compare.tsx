@@ -27,7 +27,7 @@ function Cell({ cell, label, alias }: { cell: CompareCell; label: string; alias:
       {cell.candidate_evidence.length ? (
         cell.candidate_evidence.map((evidence, index) => <CvSide key={index} evidence={evidence} />)
       ) : (
-        <div className="evidence-absent"><Minus size={16} aria-hidden="true" /><p className="comparison-empty-evidence">{t("candidate.coverage.noCvEvidence")}</p></div>
+        <div className="evidence-absent"><Minus size={16} aria-hidden="true" /><p className="comparison-empty-evidence">{t("recruiter.evidence.noCvEvidence")}</p></div>
       )}
     </div>
   );
