@@ -19,7 +19,7 @@ function Offsets({ start, end }: { start?: number; end?: number }) {
   return <span className="offset-badge" aria-hidden="true">{start === undefined || end === undefined ? t("candidate.coverage.wholeField") : t("candidate.coverage.chars", { start, end })}</span>;
 }
 
-function JobSide({ evidence, source }: { evidence: RequirementEvidence; source: string }) {
+export function JobSide({ evidence, source }: { evidence: RequirementEvidence; source: string }) {
   const { t } = useTranslation();
   const exact = spanMatches(source, evidence.start, evidence.end, evidence.quote);
   return (
@@ -35,7 +35,7 @@ function JobSide({ evidence, source }: { evidence: RequirementEvidence; source: 
   );
 }
 
-function CvSide({ evidence }: { evidence: CandidateRequirementEvidence }) {
+export function CvSide({ evidence }: { evidence: CandidateRequirementEvidence }) {
   const { t } = useTranslation();
   const span = evidence.excerpt && spanMatches(evidence.quote, evidence.excerpt.start, evidence.excerpt.end, evidence.excerpt.quote) ? evidence.excerpt : undefined;
   return (
@@ -51,7 +51,7 @@ function CvSide({ evidence }: { evidence: CandidateRequirementEvidence }) {
 const STATUS_ICON = { documented: Check, needs_review: CircleHelp, not_documented: Minus };
 
 /** One criterion with the job clause and the CV excerpt side by side. `cvLabel` names the CV column (own CV, or an anonymous one). */
-export function Criterion({ item, source, cvLabel }: { item: RequirementComparison; source: string; cvLabel?: string }) {
+export function Criterion({ item, source, cvLabel, emptyLabel }: { item: RequirementComparison; source: string; cvLabel?: string; emptyLabel?: string }) {
   const { t } = useTranslation();
   const Icon = STATUS_ICON[item.status];
   return (
@@ -71,7 +71,7 @@ export function Criterion({ item, source, cvLabel }: { item: RequirementComparis
           {item.candidate_evidence.length ? (
             item.candidate_evidence.map((evidence, index) => <CvSide key={index} evidence={evidence} />)
           ) : (
-            <div className="evidence-absent"><Minus size={16} aria-hidden="true" /><p className="comparison-empty-evidence">{t("candidate.coverage.noCvEvidence")}</p></div>
+            <div className="evidence-absent"><Minus size={16} aria-hidden="true" /><p className="comparison-empty-evidence">{emptyLabel ?? t("candidate.coverage.noCvEvidence")}</p></div>
           )}
         </div>
       </div>

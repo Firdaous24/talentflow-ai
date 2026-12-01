@@ -2,14 +2,17 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { EyeOff, Info, Link2, UserRound, X } from "lucide-react";
-import { AuthApiError } from "../../auth/api";
 import { Badge, Skeleton } from "../../components/ui";
 import { Notice } from "../shared";
 import { Criterion } from "../candidate/Coverage";
 import { formatDate } from "../candidate/shared";
 import type { Failure } from "../candidate/shared";
 import { recruiterApi } from "./api";
+import { useRecruiterError } from "./errors";
+import { ReportPanel, WorkflowPanel } from "./EvidenceTools";
 import type { Counts, MatchDetail, Ranking, RankingEntry, RevealReason } from "./api";
+
+export { useRecruiterError } from "./errors";
 
 /**
  * Anonymous ranking by documentary coverage. The order comes from the API
@@ -19,20 +22,6 @@ import type { Counts, MatchDetail, Ranking, RankingEntry, RevealReason } from ".
 type Filter = "all" | "required" | "preferred" | "needs_review";
 const REASONS: RevealReason[] = ["interview_scheduled", "reference_check", "candidate_request", "other"];
 
-export function useRecruiterError() {
-  const { t, i18n } = useTranslation();
-  return (error: unknown): Failure => {
-    if (error instanceof AuthApiError) {
-      for (const space of ["recruiter.errors", "applications.errors", "candidate.errors"]) {
-        if (i18n.exists(`${space}.${error.code}`)) return { text: t(`${space}.${error.code}`), tone: error.status >= 500 ? "error" : "warning" };
-      }
-      if (error.code === "too_many_attempts") return { text: t("common.errors.tooMany", { seconds: error.retryAfter ?? 60 }), tone: "warning" };
-      if (error.code === "validation_error") return { text: t("common.errors.validation"), tone: "warning" };
-      if (error.code === "network") return { text: t("common.errors.network"), tone: "error" };
-    }
-    return { text: t("common.errors.generic"), tone: "error" };
-  };
-}
 
 function CountButtons({ counts, alias, onOpen }: { counts: Counts; alias: number; onOpen: (filter: Filter) => void }) {
   const { t } = useTranslation();
@@ -187,7 +176,7 @@ function EvidencePanel({ org, matchId, filter, setFilter, onClose, onRevealed }:
             </p>
           )}
           <div className="coverage-list">
-            {shown.map((item) => <Criterion key={item.requirement_id} item={item} source={detail.job_source_text} cvLabel={t("recruiter.evidence.cvSide")} />)}
+            {shown.map((item) => <Criterion key={item.requirement_id} item={item} source={detail.job_source_text} cvLabel={t("recruiter.evidence.cvSide")} emptyLabel={t("recruiter.evidence.noCvEvidence")} />)}
           </div>
           {detail.identity ? (
             <div className="identity-card" role="group" aria-label={t("recruiter.reveal.identity")}>
@@ -206,18 +195,23 @@ function EvidencePanel({ org, matchId, filter, setFilter, onClose, onRevealed }:
             <RevealForm onReveal={reveal} />
           )}
           {detail.imported_profile_id && <Invite org={org} profileId={detail.imported_profile_id} />}
+          <div className="evidence-tools">
+            <ReportPanel org={org} matchId={matchId} />
+            <WorkflowPanel org={org} matchId={matchId} />
+          </div>
         </>
       )}
     </section>
   );
 }
 
-export function RankingView({ org, jobId, refreshKey }: { org: string; jobId: string; refreshKey: number }) {
+export function RankingView({ org, jobId, refreshKey, initialMatch = null }: { org: string; jobId: string; refreshKey: number; initialMatch?: string | null }) {
   const { t } = useTranslation();
   const toFailure = useRecruiterError();
   const [ranking, setRanking] = useState<Ranking | null>(null);
   const [failure, setFailure] = useState<Failure>(null);
-  const [open, setOpen] = useState<{ matchId: string; filter: Filter } | null>(null);
+  // A link from the pipeline (?match=…) opens that candidate's evidence directly.
+  const [open, setOpen] = useState<{ matchId: string; filter: Filter } | null>(initialMatch ? { matchId: initialMatch, filter: "all" } : null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {

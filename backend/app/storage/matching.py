@@ -30,6 +30,7 @@ from app.services.extraction import DeterministicCandidateExtractor
 from app.services.jobs import DeterministicJobAnalyzer, JobWorkflowError, compare_job
 from app.services.pdf import CVParsingError, extract_pdf
 from app.storage import cv as store
+from app.storage import pipeline
 from app.storage.crypto import DecryptionFailed, new_data_key, open_sealed, seal, unwrap_key, wrap_key
 
 IMPORT_RETENTION = timedelta(days=90)
@@ -81,7 +82,12 @@ def next_alias(db: Session, job_id: uuid.UUID) -> int:
 
 
 def add_match(db: Session, job: JobOffer, profile: ProfileRow, version: CVVersion, source: str) -> Match:
-    match = Match(organization_id=job.organization_id, job_offer_id=job.id, candidate_profile_id=profile.id, cv_version_id=version.id, source=source, alias_number=next_alias(db, job.id), status="pending")
+    # Entering the organization's first pipeline stage is not a move: no event, no action.
+    stage = pipeline.first_stage(db, job.organization_id)
+    match = Match(
+        organization_id=job.organization_id, job_offer_id=job.id, candidate_profile_id=profile.id, cv_version_id=version.id, source=source,
+        alias_number=next_alias(db, job.id), status="pending", pipeline_stage_id=stage.id,
+    )
     db.add(match)
     db.flush()
     return match
@@ -104,17 +110,27 @@ def _context(match: Match) -> str:
     return f"match|{match.id}|comparison"
 
 
-def compute(db: Session, master: bytes, match: Match) -> bool:
-    """Run compare_job for one pending match; False when it must wait (a review is missing)."""
+def match_request(db: Session, master: bytes, match: Match) -> JobComparisonRequest | None:
+    """The comparison input of a match: confirmed criteria and the reviewed profile's
+    qualification projection only. None while a review is missing."""
     job = db.get(JobOffer, match.job_offer_id)
     version = db.get(CVVersion, match.cv_version_id)
     if job is None or version is None or job.criteria_confirmed_at is None or version.confirmed_at is None:
-        return False
+        return None
     profile = store.read_reviewed(master, version)
     if profile is None:
+        return None
+    return review_request(JobAnalysisResponse.model_validate(job.analysis), target_requirements(job), coverage.qualification_projection(profile))
+
+
+def compute(db: Session, master: bytes, match: Match) -> bool:
+    """Run compare_job for one pending match; False when it must wait (a review is missing)."""
+    request = match_request(db, master, match)
+    if request is None:
         return False
+    version = db.get(CVVersion, match.cv_version_id)
     try:
-        result = compare_job(review_request(JobAnalysisResponse.model_validate(job.analysis), target_requirements(job), coverage.qualification_projection(profile)), DeterministicJobAnalyzer())
+        result = compare_job(request, DeterministicJobAnalyzer())
     except JobWorkflowError:
         return False
     counts = coverage.coverage_counts(result.comparisons)

@@ -8,7 +8,7 @@ import { formatDate } from "../candidate/shared";
 import type { Failure } from "../candidate/shared";
 import { recruiterApi } from "./api";
 import type { ImportBatch, ReviewItem } from "./api";
-import { useRecruiterError } from "./Ranking";
+import { useRecruiterError } from "./errors";
 
 const MAX_FILES = 200;
 

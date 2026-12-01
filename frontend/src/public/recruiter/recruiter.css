@@ -213,3 +213,351 @@
     gap: 0;
   }
 }
+
+/* Phase 9: job tabs, Kanban, stage settings, comparison, report and guided review.
+   Columns carry no colour scale: « Décision » looks like every other stage. */
+
+.job-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border-block-end: var(--rule) solid var(--line);
+}
+.job-tabs a {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+.job-tabs a:hover {
+  color: var(--text);
+}
+.job-tabs a.active {
+  border-block-end-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.button.small {
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.kanban {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(240px, 1fr);
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding-block-end: var(--space-2);
+}
+.kanban-column {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-height: 220px;
+  padding: var(--space-3);
+  border: var(--rule) solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+.kanban-column.is-drop-target {
+  border-color: var(--accent);
+  border-style: dashed;
+  background: var(--accent-soft);
+}
+.kanban-column-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.kanban-column-head h4 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.kanban-count,
+.kanban-empty {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-subtle);
+}
+.kanban-decision-note {
+  padding: var(--space-2) var(--space-3);
+  border: var(--rule) dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.kanban-cards {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kanban-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--rule) solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  cursor: grab;
+}
+.kanban-card:active {
+  cursor: grabbing;
+}
+.kanban-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.kanban-grip {
+  color: var(--text-faint);
+}
+.kanban-counts {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.kanban-badges {
+  justify-content: flex-start;
+}
+.kanban-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.move-menu {
+  position: relative;
+}
+.move-menu-list {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-start: 0;
+  z-index: 5;
+  display: grid;
+  min-width: 190px;
+  margin: 0;
+  padding: var(--space-1);
+  border: var(--rule) solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+  list-style: none;
+}
+.move-menu-list button {
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.move-menu-list button:hover,
+.move-menu-list button:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.pipeline-history {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.stage-settings summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.stage-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: var(--rule) solid var(--line);
+}
+.stage-rename,
+.stage-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1) var(--space-2);
+}
+.stage-rename label,
+.stage-add label {
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+  color: var(--text-subtle);
+}
+.stage-rename input,
+.stage-add input {
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border: var(--rule) solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+.stage-row-actions {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.compare-pick {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-sm);
+}
+.compare-table th,
+.compare-table td {
+  padding: var(--space-3);
+  border-block-end: var(--rule) solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.compare-table thead th {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-subtle);
+}
+.compare-table tbody th {
+  display: grid;
+  gap: var(--space-2);
+  font-weight: var(--weight-regular);
+}
+.compare-criterion {
+  font-weight: var(--weight-semibold);
+}
+.compare-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.compare-cell {
+  display: grid;
+  gap: var(--space-2);
+}
+.compare-cell-alias {
+  display: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-subtle);
+}
+
+.evidence-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-3);
+}
+.evidence-tool {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--rule) solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+.evidence-tool h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+.evidence-tool > .button {
+  justify-self: start;
+}
+.report-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+}
+.report-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.workflow-steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.workflow-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.workflow-step.completed svg {
+  color: var(--documented);
+}
+.workflow-step.waiting_for_review svg {
+  color: var(--review);
+}
+.workflow-step.pending svg,
+.workflow-step.cancelled svg {
+  color: var(--text-faint);
+}
+.workflow-step.failed svg {
+  color: var(--text-muted);
+}
+.workflow-ack {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@media (max-width: 760px) {
+  .compare-pick,
+  .stage-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compare-table,
+  .compare-table tbody,
+  .compare-table tr,
+  .compare-table th,
+  .compare-table td {
+    display: block;
+  }
+  .compare-table thead {
+    display: none;
+  }
+  .compare-cell-alias {
+    display: block;
+  }
+}

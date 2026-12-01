@@ -17,6 +17,7 @@ from app.api.v2.schemas import Member, Organization, OrganizationCreate
 from app.core.config import Settings
 from app.db.models import Membership, User
 from app.db.models import Organization as OrganizationRow
+from app.storage import pipeline
 
 router = APIRouter(tags=["Spaces"])
 MAX_OWNED_ORGANIZATIONS = 5
@@ -45,6 +46,7 @@ def create_organization(body: OrganizationCreate, user: User = Recruiter, db: Se
     db.flush()
     membership = Membership(user_id=user.id, organization_id=organization.id, org_role="owner")
     db.add(membership)
+    pipeline.ensure_stages(db, organization.id)  # The default pipeline stages (phase 9).
     audit(db, settings, "organization.created", user.id, "organization", organization.id)
     db.commit()
     db.refresh(membership)

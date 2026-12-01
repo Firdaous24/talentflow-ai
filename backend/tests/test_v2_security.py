@@ -1,11 +1,14 @@
 """Unit tests for /api/v2 building blocks that need no database."""
 
+import re
 import uuid
+from pathlib import Path
 
 import pytest
 from argon2 import PasswordHasher, Type
 from fastapi.testclient import TestClient
 
+from app.auth import ratelimit
 from app.auth.ratelimit import RateLimiter, Rule
 from app.auth.security import csrf_token, csrf_valid, hash_password, hash_token, new_token, pseudonym, verify_password
 from app.core.config import ConfigurationError, database_url, get_settings
@@ -111,6 +114,48 @@ def test_rate_limiter_keeps_no_raw_subject():
     limiter = RateLimiter(FakeClock())
     limiter.hit("login", "private@example.com")
     assert all("private@example.com" not in key for key in limiter._hits)
+
+
+def test_rate_limit_defaults_are_the_documented_policies():
+    assert ratelimit.REGISTRATIONS_PER_CLIENT == (Rule(10, 3600),)
+    assert ratelimit.LOGIN_FAILURES_PER_ACCOUNT == (Rule(5, 60), Rule(20, 3600))
+    assert ratelimit.LOGIN_ATTEMPTS_PER_CLIENT == (Rule(30, 60),)
+    assert ratelimit.EMAILS_PER_ACCOUNT == (Rule(3, 3600),)
+    assert ratelimit.CV_UPLOADS_PER_ACCOUNT == (Rule(20, 60), Rule(100, 86400))
+    assert ratelimit.JOB_ANALYSES_PER_ACCOUNT == (Rule(30, 60), Rule(300, 86400))
+    assert ratelimit.IMPORT_BATCHES_PER_ORGANIZATION == (Rule(3, 3600),)
+
+
+def test_rate_limits_can_be_configured_from_the_environment(monkeypatch):
+    default = (Rule(10, 3600),)
+    monkeypatch.delenv("RATE_LIMIT_SAMPLE", raising=False)
+    assert ratelimit.configured("SAMPLE", default) == default
+    monkeypatch.setenv("RATE_LIMIT_SAMPLE", "  ")
+    assert ratelimit.configured("SAMPLE", default) == default
+    monkeypatch.setenv("RATE_LIMIT_SAMPLE", "200/3600")
+    assert ratelimit.configured("SAMPLE", default) == (Rule(200, 3600),)
+    monkeypatch.setenv("RATE_LIMIT_SAMPLE", "5/60, 20/3600")
+    assert ratelimit.configured("SAMPLE", default) == (Rule(5, 60), Rule(20, 3600))
+    for invalid in ("200", "0/60", "-1/60", "5/0", "five/60", "5/60,", "5/99999999", "5/60;20/3600"):
+        monkeypatch.setenv("RATE_LIMIT_SAMPLE", invalid)
+        with pytest.raises(ConfigurationError):
+            ratelimit.configured("SAMPLE", default)
+
+
+def test_higher_rate_limits_exist_only_in_the_e2e_compose_override():
+    root = Path(__file__).resolve().parents[2]
+    files = {name: root / name for name in ("docker-compose.yml", "compose.dev.yaml", "compose.test.yaml", "compose.e2e.yaml")}
+    if not all(path.is_file() for path in files.values()):
+        pytest.skip("Compose files are not part of the backend image")
+    for name in ("docker-compose.yml", "compose.dev.yaml", "compose.test.yaml"):
+        assert "RATE_LIMIT_" not in files[name].read_text(encoding="utf-8"), name
+    override = files["compose.e2e.yaml"].read_text(encoding="utf-8")
+    values = dict(re.findall(r"RATE_LIMIT_([A-Z_]+):\s*\"([^\"]+)\"", override))
+    assert set(values) == {"REGISTRATIONS_PER_CLIENT", "LOGIN_ATTEMPTS_PER_CLIENT"}
+    for name, value in values.items():
+        rules = [Rule(int(limit), float(window)) for limit, window in (part.split("/") for part in value.split(","))]
+        defaults = getattr(ratelimit, name)
+        assert all(rule.limit > default.limit for rule, default in zip(rules, defaults, strict=True)), name
 
 
 def test_uuid7_is_versioned_and_time_ordered():

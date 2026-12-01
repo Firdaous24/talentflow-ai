@@ -76,6 +76,9 @@ const jobHandlers = (extra: Record<string, Handler> = {}): Record<string, Handle
   "GET /api/v2/orgs/o-1/jobs/j-1/imports": () => [200, []],
   "GET /api/v2/orgs/o-1/jobs/j-1/review-queue": () => [200, []],
   "GET /api/v2/orgs/o-1/jobs/j-1/ranking": () => [200, ranking],
+  // Phase 9 panels inside the evidence drawer.
+  "GET /api/v2/orgs/o-1/matches/m-1/reports": () => [200, []],
+  "GET /api/v2/orgs/o-1/matches/m-1/workflow": () => [200, { run: null }],
   ...extra,
 });
 
