@@ -12,7 +12,8 @@ import type { CoverageReport, Gap } from "./api";
  * No score, percentage or gauge. "Not documented" is a neutral absence (grey,
  * dashed), never red. The highlighted span is the only text of each quotation.
  */
-type Filter = "all" | "required" | "preferred" | "unspecified" | "needs_review";
+export type CoverageFilter = "all" | "required" | "preferred" | "unspecified" | "needs_review";
+type Filter = CoverageFilter;
 
 function Offsets({ start, end }: { start?: number; end?: number }) {
   const { t } = useTranslation();
@@ -79,9 +80,9 @@ export function Criterion({ item, source, cvLabel, emptyLabel }: { item: Require
   );
 }
 
-export function CoverageView({ report, source }: { report: CoverageReport; source: string }) {
+export function CoverageView({ report, source, initialFilter = "all" }: { report: CoverageReport; source: string; initialFilter?: CoverageFilter }) {
   const { t } = useTranslation();
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(initialFilter);
   const counted = report.comparisons.filter((item) => item.origin === "qualification");
   const environment = report.comparisons.filter((item) => item.origin === "technical_environment");
   const shown = counted.filter((item) => filter === "all" || (filter === "needs_review" ? item.status === "needs_review" : item.classification === filter));

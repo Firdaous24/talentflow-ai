@@ -24,6 +24,7 @@ export function CandidateNav() {
       <NavLink to="/account" end>{t("candidate.nav.overview")}</NavLink>
       <NavLink to="/account/cv">{t("candidate.nav.cv")}</NavLink>
       <NavLink to="/account/offers">{t("candidate.nav.offers")}</NavLink>
+      <NavLink to="/account/recommendations">{t("candidate.nav.recommendations")}</NavLink>
     </nav>
   );
 }

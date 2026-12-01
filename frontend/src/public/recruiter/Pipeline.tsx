@@ -31,6 +31,7 @@ export function JobTabs({ jobId }: { jobId: string }) {
       <NavLink to={`/account/jobs/${jobId}`} end>{t("recruiter.tabs.ranking")}</NavLink>
       <NavLink to={`/account/jobs/${jobId}/pipeline`}>{t("recruiter.tabs.pipeline")}</NavLink>
       <NavLink to={`/account/jobs/${jobId}/compare`}>{t("recruiter.tabs.compare")}</NavLink>
+      <NavLink to={`/account/jobs/${jobId}/discover`}>{t("recruiter.tabs.discover")}</NavLink>
     </nav>
   );
 }

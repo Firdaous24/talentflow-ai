@@ -9,6 +9,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Skeleton } from "../components/ui";
 import { setLanguage } from "../i18n";
 import { CandidateHome, CandidateNav, DataPanel } from "./candidate/Home";
+import { NotificationBell } from "./NotificationBell";
 import { Field, Notice, PasswordField, useDocumentTitle, useErrorText } from "./shared";
 import "./candidate/candidate.css";
 
@@ -22,6 +23,11 @@ const JobsPage = lazy(() => import("./recruiter/Jobs").then((module) => ({ defau
 const JobPage = lazy(() => import("./recruiter/Jobs").then((module) => ({ default: module.JobPage })));
 const PipelinePage = lazy(() => import("./recruiter/Pipeline").then((module) => ({ default: module.PipelinePage })));
 const ComparePage = lazy(() => import("./recruiter/Compare").then((module) => ({ default: module.ComparePage })));
+// Phase 10: recommendations, discovery and in-app notifications.
+const RecommendationsPage = lazy(() => import("./candidate/Recommendations").then((module) => ({ default: module.RecommendationsPage })));
+const RecommendationPage = lazy(() => import("./candidate/Recommendations").then((module) => ({ default: module.RecommendationPage })));
+const DiscoverPage = lazy(() => import("./recruiter/Discover").then((module) => ({ default: module.DiscoverPage })));
+const NotificationsPage = lazy(() => import("./Notifications").then((module) => ({ default: module.NotificationsPage })));
 
 function RecruiterNav() {
   const { t } = useTranslation();
@@ -145,15 +151,15 @@ function ConsentsPanel({ consents, onConsents }: { consents: Consents | null; on
   const errorText = useErrorText();
   const [failure, setFailure] = useState<Failure>(null);
   const byPurpose = Object.fromEntries((consents?.consents ?? []).map((item) => [item.purpose, item]));
-  const describe = (purpose: "processing" | "marketing") => {
+  const describe = (purpose: "processing" | "marketing" | "notifications") => {
     const item = byPurpose[purpose];
     return item?.granted && item.granted_at ? t("account.granted", { date: formatDate(item.granted_at, i18n.language), version: item.policy_version }) : t("account.notGranted");
   };
 
-  async function toggleMarketing(next: boolean) {
+  async function toggle(purpose: "marketing" | "notifications", next: boolean) {
     setFailure(null);
     try {
-      onConsents(await authApi.setConsent("marketing", next));
+      onConsents(await authApi.setConsent(purpose, next));
     } catch (error) {
       setFailure(errorText(error));
     }
@@ -170,7 +176,11 @@ function ConsentsPanel({ consents, onConsents }: { consents: Consents | null; on
           </li>
           <li>
             <div><strong id="marketing-label">{t("account.marketing")}</strong><span className="subtle">{describe("marketing")}</span></div>
-            <input type="checkbox" role="switch" aria-labelledby="marketing-label" checked={!!byPurpose.marketing?.granted} onChange={(event) => void toggleMarketing(event.target.checked)} />
+            <input type="checkbox" role="switch" aria-labelledby="marketing-label" checked={!!byPurpose.marketing?.granted} onChange={(event) => void toggle("marketing", event.target.checked)} />
+          </li>
+          <li>
+            <div><strong id="notifications-label">{t("account.notifications")}</strong><span className="subtle">{describe("notifications")}</span><span className="subtle">{t("account.notificationsNote")}</span></div>
+            <input type="checkbox" role="switch" aria-labelledby="notifications-label" checked={!!byPurpose.notifications?.granted} onChange={(event) => void toggle("notifications", event.target.checked)} />
           </li>
         </ul>
       ) : (
@@ -287,7 +297,10 @@ export function AccountSpace() {
           <h1>{t("account.heading")}</h1>
           <p>{t("account.signedInAs", { email: account.email })}</p>
         </div>
-        <button type="button" className="button secondary" onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{t("account.logout")}</button>
+        <div className="account-actions">
+          <NotificationBell />
+          <button type="button" className="button secondary" onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{t("account.logout")}</button>
+        </div>
       </div>
       {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}
       {account.role === "candidate" && <CandidateNav />}
@@ -312,6 +325,8 @@ export function AccountSpace() {
             <Route path="cv" element={<CvPage />} />
             <Route path="offers" element={<OffersPage />} />
             <Route path="offers/:id" element={<OfferPage />} />
+            <Route path="recommendations" element={<RecommendationsPage />} />
+            <Route path="recommendations/:id" element={<RecommendationPage />} />
           </>
         )}
         {account.role === "recruiter" && (
@@ -320,8 +335,10 @@ export function AccountSpace() {
             <Route path="jobs/:id" element={<JobPage org={account.organizations[0]?.id ?? null} />} />
             <Route path="jobs/:id/pipeline" element={<PipelinePage org={account.organizations[0]?.id ?? null} />} />
             <Route path="jobs/:id/compare" element={<ComparePage org={account.organizations[0]?.id ?? null} />} />
+            <Route path="jobs/:id/discover" element={<DiscoverPage org={account.organizations[0]?.id ?? null} />} />
           </>
         )}
+        <Route path="notifications" element={<NotificationsPage role={account.role} onConsents={setConsents} />} />
         <Route path="*" element={<Navigate to="/account" replace />} />
       </Routes>
       </Suspense>
