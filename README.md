@@ -27,6 +27,8 @@ All screenshots use fictional documents against the local stack. Light and dark 
 | ![Coverage report in French: the permanent “not an assessment of your ability” notice, the count “1/3 requis · 1/2 souhaités · 1 à interpréter”, and each criterion with the job clause and the CV excerpt side by side; “Docker” is shown as a neutral, dashed “Non documenté”](docs/images/candidate-coverage.png) | ![“Mon CV” in the dark theme: upload of a new version (only the encrypted text is kept) and the version history with the current, confirmed version](docs/images/candidate-cv.png) |
 | **Recruiter space — anonymous coverage ordering** | **Recruiter space — identity revealed with a reason (dark theme)** |
 | ![Anonymous ordering in French: aliases “Candidat·e A-3” to “A-6” with counts such as “2/3 requis · 1/2 souhaités · 1 à interpréter”, ties grouped under “Même couverture · ordre d'arrivée, non significatif”, and the permanent notice below the list: ordering by documentary coverage, not real competence, the decision belongs to the recruiter, no automatic action](docs/images/recruiter-ranking.png) | ![Evidence panel of one imported profile in the dark theme, then the “Identité” card shown only after a voluntary reveal: fictional name and example.com e-mail, and the line “Identité révélée le 27 nov. 2026 · motif : Entretien planifié”, above the invitation link button](docs/images/recruiter-reveal.png) |
+| **Pipeline — Kanban with explicit, logged moves** | **Two-profile comparison, no winner (dark theme)** |
+| ![Kanban in French with four columns, “À examiner”, “Présélection”, “Entretien” and “Décision”, under the notice that every move is an explicit, logged human action and that no column, “Décision” included, e-mails or acts on the candidate; each anonymous card shows its counts, a “Déplacer vers…” keyboard menu, “Historique” and “Voir les preuves”](docs/images/recruiter-pipeline.png) | ![Comparison of “Candidat·e A-1” and “Candidat·e A-2” in the dark theme, under the notice “Comparaison côte à côte, sans gagnant”: each job criterion with its clause and offsets, then each CV's status and excerpt side by side; “Docker” is a neutral, dashed “Non documenté” for A-2](docs/images/recruiter-compare.png) |
 
 ## Architecture
 
@@ -58,9 +60,10 @@ Data flow: **PDF CV** → parsed profile with source evidence → human review a
 - **Accounts with roles (v0.8.0).** Candidate and recruiter accounts under `/api/v2`: argon2id passwords, server-side `HttpOnly` sessions, CSRF on every unsafe request, rate limits, versioned consents, account deletion and a pseudonymised append-only audit log in PostgreSQL. The `/api/v1` demo stays public and account-free.
 - **Candidate space with encrypted CVs (v0.9.0).** Versioned CVs stored as AES-256-GCM ciphertext only, one data key per version wrapped by a master key from the environment (crypto-shredding on deletion); review, history and diff; private job posts, documentary coverage after both reviews, honest gaps, full export and deletion.
 - **Recruiter space with anonymous ordering (v0.10.0).** Job posts with reviewed criteria, attested bulk import processed by a PostgreSQL work queue, and an anonymous strict lexicographic ordering by documented criteria, where every count opens its evidence; identity is revealed only on purpose, with a logged reason. No score, no automatic action.
+- **Pipeline, comparison and evidence reports (v0.11.0).** A Kanban per job post where every move is an explicit, logged human action with a full keyboard alternative, a side-by-side comparison of two profiles with no winner, PDF evidence reports with exact quotes and offsets rendered by the worker, and a LangGraph review persisted (encrypted) in PostgreSQL that survives a restart and resumes only after an explicit acknowledgment.
 - **Local-first and private by default.** Loopback-only ports, Host/Origin checks on every API route, bounded request bodies, CVs never stored in clear (the original PDF is off by default), no external calls without consent; e-mails are captured locally by Mailpit.
 - **Side-by-side evidence view.** The job clause and the CV excerpt sit next to each other, with the exact span highlighted from the API offsets and a `chars a–b` badge; “not documented” is shown as a neutral absence, never as a failure.
-- **Tested end to end.** 955 backend tests (including reversible migrations, a generated authorization matrix with cross-organisation isolation, property tests of the ordering and a check that no CV content is stored in clear), 115 frontend tests, 13 real-browser Chromium workflows, ruff and ESLint, strict TypeScript, and GitHub Actions CI with a PostgreSQL service on every push.
+- **Tested end to end.** 1041 backend tests (including reversible migrations, a generated authorization matrix with cross-organisation isolation, property tests of the ordering, a check that no CV content is stored in clear, PDF text read back against its sources and a review resumed from the database alone), 122 frontend tests, 14 real-browser Chromium workflows, ruff and ESLint, strict TypeScript, and GitHub Actions CI with a PostgreSQL service on every push.
 
 ## Quick start
 
@@ -98,7 +101,7 @@ Since v0.8.0 (phase 6 of the [v1 design](docs/V1_DESIGN.md)), people can open an
 |---|---|---|
 | **Visitor** | Public home, demo, legal pages | Account-free demo at `/`, home at `/welcome`, permanent demo warning (Morocco only) |
 | **Candidate** | Own data only | [Candidate space](#candidate-space): encrypted CV versions, review and diff, private job posts, coverage and gaps, consents, export, account deletion |
-| **Recruiter** | Data of their organisations only | [Recruiter space](#recruiter-space): organisation, job posts and criteria review, attested bulk import, anonymous coverage ordering with evidence, reasoned identity reveal, invitation links, account deletion |
+| **Recruiter** | Data of their organisations only | [Recruiter space](#recruiter-space): organisation, job posts and criteria review, attested bulk import, anonymous coverage ordering with evidence, reasoned identity reveal, invitation links, [pipeline, comparison and reports](#pipeline-comparison-and-reports), account deletion |
 
 The flow is: role choice → sign-up (terms accepted, marketing never pre-ticked) → e-mail verification (link in Mailpit) → sign-in → own space → sign-out or account deletion (password required). Public pages and account spaces are in French by default with English available; the choice is stored only when you click a language.
 
@@ -140,18 +143,39 @@ Since v0.10.0 (phase 8), a signed-in recruiter creates an organisation, then wor
 
 Details, routes, tests and the deviations from the design are in [docs/recruiter_space_phase8.md](docs/recruiter_space_phase8.md).
 
+## Pipeline, comparison and reports
+
+Since v0.11.0 (phase 9), each job post has three tabs: **Critères et classement**, **Pipeline** and **Comparer deux profils**. The evidence panel of every profile adds a PDF report and a guided review.
+
+**Pipeline rules.**
+
+- **Every move is an explicit human action, logged with its author and time.** A move names the stage the person saw and the target stage; if someone else moved the card in the meantime, nothing changes (409). Each move is stored in the card's history (author, time, both stage labels at that moment) and in the append-only audit log (pseudonymised actor, stage identifiers only). Entering the first stage is not a move.
+- **No stage acts on the candidate.** No column, « Décision » included, sends an e-mail, changes a status or shows anything to the candidate: the decision is taken and communicated outside the tool. A notice says so above the board and inside the « Décision » column.
+- **Drag and drop always has a keyboard alternative.** Every card has a « Déplacer vers… » menu (arrows, Home/End, Enter, Escape); focus follows the card into its new column and a live region announces the move.
+- **Cards never follow the ordering.** Inside a column, cards are listed by time in the stage, marked as not meaningful. Cards stay anonymous, with their « x/y requis · a/b souhaités · n à interpréter » counts.
+- **Configurable stages.** Four translated defaults (« À examiner », « Présélection », « Entretien », « Décision ») that each organisation can rename, reorder or extend, from 1 to 12 stages; a stage that still holds an application cannot be deleted, so nobody is moved automatically.
+
+**Comparison and reports.**
+
+- **Two profiles side by side, no winner.** The same criteria with the job clause and each CV's excerpt; the API contract has no score, rank or winner field, and swapping A and B only swaps the columns.
+- **PDF evidence report.** Rendered in the background by the worker with PyMuPDF: exact quotes and code-point offsets, the ordering notice and the review status. It is anonymous unless the identity was revealed before the request (and never in its metadata), sealed with the CV version's key, downloaded with `no-store`, audited and deleted after 30 days.
+- **Guided review that survives a restart.** The demo's seven-node LangGraph graph runs on one application and stops at its real `human_review` interrupt. Its checkpoints are exported after each execution and stored encrypted in PostgreSQL, so the review resumes after a restart; resuming requires an explicit acknowledgment, recorded with its author and time, and any change of criteria or CV makes the review stale.
+
+Every new route is classified in the authorization matrix (another organisation's stages, applications, reports and reviews answer 404), and migration `0004` is reversible. Details, routes and the deviations from the design (PyMuPDF instead of WeasyPrint, stage settings inside the Pipeline page) are in [docs/pipeline_phase9.md](docs/pipeline_phase9.md).
+
 Release history and the validation recorded at each phase are in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 ## Current status
 
-**Current release: v0.10.0.** **Phases 1 through 8 are implemented:** backend foundation, Docker infrastructure, React workspace, layout-aware French/English CV parsing, source evidence, human review, deterministic job analysis and document comparison, technical-environment provenance, compact evidence results, source-bound excerpts, bounded LangGraph orchestration, (phase 6) mandatory PostgreSQL with accounts, roles and consents, (phase 7) the candidate space with encrypted CV versions, and (phase 8) the recruiter space with attested bulk import and anonymous coverage ordering. Optional CV model extraction requires backend configuration and per-upload consent; job analysis and the graph require no AI credentials. Validation for each phase is recorded in the [changelog](docs/CHANGELOG.md).
+**Current release: v0.11.0.** **Phases 1 through 9 are implemented:** backend foundation, Docker infrastructure, React workspace, layout-aware French/English CV parsing, source evidence, human review, deterministic job analysis and document comparison, technical-environment provenance, compact evidence results, source-bound excerpts, bounded LangGraph orchestration, (phase 6) mandatory PostgreSQL with accounts, roles and consents, (phase 7) the candidate space with encrypted CV versions, (phase 8) the recruiter space with attested bulk import and anonymous coverage ordering, and (phase 9) the pipeline with explicit, logged moves, two-profile comparison, PDF evidence reports and a persisted guided review. Optional CV model extraction requires backend configuration and per-upload consent; job analysis and the graph require no AI credentials. Validation for each phase is recorded in the [changelog](docs/CHANGELOG.md).
 
 Implemented:
 
-- Modular, typed FastAPI backend, version `0.10.0`.
+- Modular, typed FastAPI backend, version `0.11.0`.
 - Candidate space with encrypted, versioned CVs, private job posts, coverage, gaps, applications to public posts and export (see [Candidate space](#candidate-space)).
 - Recruiter space with job posts, attested bulk import, review of imported profiles, anonymous lexicographic ordering with evidence, reasoned identity reveal and invitation links (see [Recruiter space](#recruiter-space)).
-- PostgreSQL (SQLAlchemy 2, psycopg 3) with reversible Alembic migrations, candidate and recruiter accounts under `/api/v2`, a worker (import queue, coverage computation, retention purges) and local e-mail capture with Mailpit (see [Accounts and roles](#accounts-and-roles)).
+- Kanban pipeline with configurable stages, explicit and logged moves and a keyboard alternative, two-profile comparison, PDF evidence reports and a guided LangGraph review persisted encrypted (see [Pipeline, comparison and reports](#pipeline-comparison-and-reports)).
+- PostgreSQL (SQLAlchemy 2, psycopg 3) with reversible Alembic migrations, candidate and recruiter accounts under `/api/v2`, a worker (import queue, coverage computation, PDF reports, retention purges) and local e-mail capture with Mailpit (see [Accounts and roles](#accounts-and-roles)).
 - Service information at `GET /` and liveness at `GET /api/v1/health`.
 - Swagger documentation at `/docs` and OpenAPI schema at `/openapi.json`.
 - Browser CORS access restricted to `http://localhost:5173` for GET and POST requests.
@@ -175,7 +199,7 @@ Implemented:
 
 Planned:
 
-- Pipeline with explicit, logged moves, two-profile comparison and evidence reports (phase 9), discovery (phase 10), compliance hardening and Arabic interface (phase 11). See [V1_DESIGN.md §9](docs/V1_DESIGN.md).
+- Discovery (phase 10), compliance hardening and Arabic interface (phase 11). See [V1_DESIGN.md §9](docs/V1_DESIGN.md).
 - Broader/complex CV layout support and OCR.
 - Broader independent extraction/comparison holdouts.
 
@@ -190,10 +214,11 @@ In the `/api/v1` demo, candidate and requirement confirmations are **unverified 
 | Backend | Python, FastAPI, Uvicorn | Implemented |
 | Tests | pytest, httpx, FastAPI TestClient | Implemented |
 | CV ingestion and schemas | PyMuPDF, python-multipart, Pydantic v2 | Implemented |
-| AI orchestration | LangGraph 1.2.15 | Deterministic local evidence workflow with human interrupt/resume |
-| Database | PostgreSQL 17, SQLAlchemy 2, psycopg 3, Alembic | Required; accounts, sessions, consents, organisations, job posts, import queue, matches, audit log |
+| AI orchestration | LangGraph 1.2.15 | Deterministic local evidence workflow with human interrupt/resume; demo checkpoints in memory, recruiter reviews persisted encrypted |
+| Database | PostgreSQL 17, SQLAlchemy 2, psycopg 3, Alembic | Required; accounts, sessions, consents, organisations, job posts, import queue, matches, pipeline stages and moves, report queue, review runs, audit log |
+| PDF reports | PyMuPDF `Story` (HTML/CSS to PDF), rendered by the worker | Implemented; no new dependency |
 | Accounts | argon2-cffi, server-side sessions, signed CSRF, Mailpit (local e-mail) | Implemented under `/api/v2` |
-| CV encryption | cryptography (AES-256-GCM envelope encryption) | Candidate and imported CVs, queued files and stored comparisons kept as ciphertext only |
+| CV encryption | cryptography (AES-256-GCM envelope encryption) | Candidate and imported CVs, queued files, stored comparisons, PDF reports and review checkpoints kept as ciphertext only |
 | Frontend | React, TypeScript, Vite, Tailwind CSS, Lucide, React Router, i18next (FR/EN) | Implemented |
 | Packaging | Docker, Docker Compose | Implemented |
 
@@ -213,12 +238,13 @@ talentflow-ai/
 │   │   ├── core/config.py       # Settings from the environment (secret, database, cookies, e-mail)
 │   │   ├── db/                  # SQLAlchemy models and sessions
 │   │   ├── storage/             # Envelope encryption of stored CVs (crypto, cv, optional original files),
-│   │   │                        # matching (visibility rule, import queue, matches)
-│   │   ├── worker.py            # Import queue, coverage computation, retention purges
+│   │   │                        # matching (visibility rule, import queue, matches), pipeline, reports, workflows
+│   │   ├── worker.py            # Import queue, coverage computation, PDF reports, retention purges
 │   │   ├── models/              # Pydantic contracts: candidate.py, job.py
 │   │   ├── services/            # pdf, layout, sections, records, multilingual, extraction, llm (optional),
-│   │   │                        # jobs, job_formatting, job_vocabulary, ranking (lexicographic ordering)
-│   │   └── agents/              # LangGraph StateGraph, checkpoints, verification, boundary middleware
+│   │   │                        # jobs, job_formatting, job_vocabulary, ranking (lexicographic ordering), report_pdf
+│   │   └── agents/              # LangGraph StateGraph, checkpoints (in memory, or exported for persisted reviews),
+│   │                            # verification, boundary middleware
 │   ├── migrations/              # Alembic (reversible migrations, tested in CI)
 │   ├── tests/                   # pytest suites and fictional fixtures
 │   ├── evaluate*.py             # Offline evaluation scripts (CV, jobs, comparison accuracy)
@@ -243,7 +269,7 @@ talentflow-ai/
 ├── evaluation/                  # Recorded fictional evaluation results
 ├── .github/workflows/ci.yml     # Backend, frontend and Compose checks
 ├── docker-compose.yml           # db, migrate, backend, worker, mailpit, frontend
-├── compose.dev.yaml / compose.test.yaml
+├── compose.dev.yaml / compose.test.yaml / compose.e2e.yaml
 ├── .env.example
 ├── CLAUDE.md                    # Guide for coding agents
 └── README.md
@@ -425,7 +451,7 @@ Set-Location backend
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Tests use FastAPI TestClient and do not require a running server or external services. The 137 database tests (`/api/v2`, migrations, encryption at rest, worker) run only when `TEST_DATABASE_URL` points to a **disposable** PostgreSQL database, because their fixtures downgrade and truncate it; without it they are skipped. See [docs/accounts_phase6.md](docs/accounts_phase6.md#tests) for a one-line throwaway container.
+Tests use FastAPI TestClient and do not require a running server or external services. The 312 database tests (`/api/v2`, migrations, encryption at rest, worker, pipeline, reports and persisted reviews) run only when `TEST_DATABASE_URL` points to a **disposable** PostgreSQL database, because their fixtures downgrade and truncate it; without it they are skipped. See [docs/accounts_phase6.md](docs/accounts_phase6.md#tests) for a one-line throwaway container.
 
 ## Parse a CV
 
@@ -528,8 +554,8 @@ See [agent workflow testing](docs/agent_workflow_testing.md) for actual results,
 - **Lint:** `ruff check app tests migrations *.py` in `backend/` (rules E/F/I/B/UP, `backend/ruff.toml`; dev tools in `backend/requirements-dev.txt`) and `npm run lint` in `frontend/`.
 - **Types and tests:** `npx tsc --noEmit`, `npx vitest run` and `npm run build` in `frontend/`; `pytest` in `backend/`.
 - **CI:** `.github/workflows/ci.yml` runs on pushes and pull requests to `main`: backend (lock-constrained install, ruff, Alembic `upgrade` → `downgrade base` → `upgrade` → `check` against a disposable PostgreSQL service, then pytest with database tests required), frontend (Node 22: lint, tsc, vitest, build) and Compose configuration validation. It uses no secrets and deploys nothing.
-- **End-to-end:** thirteen real-API Chromium scripts in `frontend/e2e/`, including the demo mode, `auth-smoke.mjs` (sign-up with role choice, e-mail verification through Mailpit, sign-in, sign-out, CSRF and account deletion, in French and English), `candidate-smoke.mjs` (CV versions, review, job post criteria, coverage counts, evidence, gaps, diff, export and deletion) and `recruiter-smoke.mjs` (attested import of generated PDFs processed by the worker, review, sorted anonymous ordering, evidence, reasoned reveal, deletion through the invitation link, an application hidden when consent is withdrawn); see [agent workflow testing](docs/agent_workflow_testing.md).
+- **End-to-end:** fourteen real-API Chromium scripts in `frontend/e2e/`, including the demo mode, `auth-smoke.mjs` (sign-up with role choice, e-mail verification through Mailpit, sign-in, sign-out, CSRF and account deletion, in French and English), `candidate-smoke.mjs` (CV versions, review, job post criteria, coverage counts, evidence, gaps, diff, export and deletion), `recruiter-smoke.mjs` (attested import of generated PDFs processed by the worker, review, sorted anonymous ordering, evidence, reasoned reveal, deletion through the invitation link, an application hidden when consent is withdrawn) and `pipeline-smoke.mjs` (moves by mouse and by keyboard, no e-mail sent, history, stages, comparison, guided review, and the downloaded PDF read back); see [agent workflow testing](docs/agent_workflow_testing.md). To run them back to back, start the backend with the `compose.e2e.yaml` override, which raises only the per-client sign-up and sign-in limits (`RATE_LIMIT_<NAME>`); the default configuration keeps the normal limits.
 
 ## Roadmap
 
-The v1 platform is delivered in phases, each tagged with a green CI ([V1_DESIGN.md §9](docs/V1_DESIGN.md)): accounts and roles (v0.8.0, done), candidate space (v0.9.0, done), recruiter space with anonymous coverage ordering (v0.10.0, done), pipeline and evidence reports (v0.11.0), discovery (v0.12.0), then compliance, hardening and the Arabic interface (v1.0.0). The ordering only counts documented criteria, never produces a score, and never triggers an automatic decision; hiring decisions remain outside this tool's purpose.
+The v1 platform is delivered in phases, each tagged with a green CI ([V1_DESIGN.md §9](docs/V1_DESIGN.md)): accounts and roles (v0.8.0, done), candidate space (v0.9.0, done), recruiter space with anonymous coverage ordering (v0.10.0, done), pipeline and evidence reports (v0.11.0, done), discovery (v0.12.0), then compliance, hardening and the Arabic interface (v1.0.0). The ordering only counts documented criteria, never produces a score, and never triggers an automatic decision; hiring decisions remain outside this tool's purpose.

@@ -46,6 +46,10 @@ IMPORT_ITEM_STATUSES = ("queued", "parsing", "parsed", "failed", "duplicate")
 MATCH_SOURCES = ("import", "application")
 MATCH_STATUSES = ("pending", "current")
 REVEAL_REASONS = ("interview_scheduled", "reference_check", "candidate_request", "other")
+# Phase 9: default pipeline stages (labels are translated by the interface until renamed).
+DEFAULT_STAGE_KEYS = ("new", "shortlisted", "interview", "decision")
+REPORT_STATUSES = ("queued", "rendering", "ready", "failed")
+WORKFLOW_STATUSES = ("waiting_for_review", "completed", "blocked", "failed", "cancelled", "stale")
 
 NAMING = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
@@ -370,4 +374,112 @@ class Match(Base):
     revealed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     reveal_reason: Mapped[str | None] = mapped_column(String(32))
     reveal_note: Mapped[str | None] = mapped_column(Text)
+    # Phase 9: the match's column in the organization's pipeline. A match enters the first
+    # stage when created; any later move is a person's explicit action (PipelineEvent).
+    pipeline_stage_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pipeline_stages.id"), index=True)
+    stage_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PipelineStage(Base):
+    """A column of an organization's pipeline (phase 9), shared by all its offers.
+
+    Default stages carry a `key` that the interface translates; a recruiter may
+    rename (`name`), add, reorder or delete stages. A stage holding matches cannot
+    be deleted, and no stage triggers anything: no e-mail, no rejection, no message
+    to the candidate, whatever its name."""
+
+    __tablename__ = "pipeline_stages"
+    __table_args__ = (
+        CheckConstraint("key IS NULL OR " + _in("key", DEFAULT_STAGE_KEYS), name="key"),
+        CheckConstraint("key IS NOT NULL OR name IS NOT NULL", name="labelled"),
+        UniqueConstraint("organization_id", "key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str | None] = mapped_column(String(16))
+    name: Mapped[str | None] = mapped_column(String(60))
+    position: Mapped[int] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PipelineEvent(Base):
+    """One explicit move of a match between two stages: who, when, from where to where.
+
+    Stage labels are copied at the time of the move, so the history stays readable
+    after a stage is renamed or deleted. The actor link is cleared if that account
+    is deleted; the audit log keeps its pseudonymous trace."""
+
+    __tablename__ = "pipeline_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    match_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), index=True)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    from_stage_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pipeline_stages.id", ondelete="SET NULL"))
+    to_stage_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pipeline_stages.id", ondelete="SET NULL"))
+    from_key: Mapped[str | None] = mapped_column(String(16))
+    from_name: Mapped[str | None] = mapped_column(String(60))
+    to_key: Mapped[str | None] = mapped_column(String(16))
+    to_name: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EvidenceReport(Base):
+    """A PDF evidence report of one match, rendered by the worker (phase 9).
+
+    The PDF holds CV excerpts (and the identity only if it was revealed before the
+    request), so it is sealed with the CV version's data key: deleting the version
+    shreds it. Reports are deleted 30 days after the request (design §5.4)."""
+
+    __tablename__ = "evidence_reports"
+    __table_args__ = (
+        CheckConstraint(_in("status", REPORT_STATUSES), name="status"),
+        CheckConstraint(_in("locale", LOCALES), name="locale"),
+        CheckConstraint("status <> 'ready' OR pdf_enc IS NOT NULL", name="ready_has_pdf"),
+        Index("ix_evidence_reports_queue", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    match_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), index=True)
+    cv_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cv_versions.id", ondelete="CASCADE"), index=True)
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    locale: Mapped[str] = mapped_column(String(8))
+    include_identity: Mapped[bool] = mapped_column()
+    match_computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), server_default="queued", default="queued")
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    pdf_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    page_count: Mapped[int | None] = mapped_column(SmallInteger)
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default="0", default=0)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class WorkflowRun(Base):
+    """A LangGraph evidence review of one match (phase 9), persisted between requests.
+
+    `state_enc` seals the graph's checkpoints and state (qualification excerpts) with
+    the CV version's data key, so an interrupted review survives a restart. Once the
+    run ends, the checkpoints are dropped and only the final trace is kept."""
+
+    __tablename__ = "workflow_runs"
+    __table_args__ = (CheckConstraint(_in("status", WORKFLOW_STATUSES), name="status"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    match_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), index=True)
+    cv_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cv_versions.id", ondelete="CASCADE"), index=True)
+    started_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(24))
+    current_node: Mapped[str | None] = mapped_column(String(32))
+    snapshot_hash: Mapped[str] = mapped_column(String(64))
+    state_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    acknowledged_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow, onupdate=utcnow)

@@ -75,6 +75,23 @@ POLICY = {
     ("GET", "/api/v2/orgs/{organization_id}/jobs/{job_id}/ranking"): "recruiter:resource",
     ("GET", "/api/v2/orgs/{organization_id}/matches/{match_id}"): "recruiter:resource",
     ("POST", "/api/v2/orgs/{organization_id}/matches/{match_id}/reveal"): "recruiter:resource",
+    # Phase 9: pipeline, two-candidate comparison, PDF reports and the persistent LangGraph review.
+    ("GET", "/api/v2/orgs/{organization_id}/pipeline-stages"): "recruiter:organization",
+    ("POST", "/api/v2/orgs/{organization_id}/pipeline-stages"): "recruiter:organization",
+    ("PATCH", "/api/v2/orgs/{organization_id}/pipeline-stages/{stage_id}"): "recruiter:resource",
+    ("DELETE", "/api/v2/orgs/{organization_id}/pipeline-stages/{stage_id}"): "recruiter:resource",
+    ("GET", "/api/v2/orgs/{organization_id}/jobs/{job_id}/pipeline"): "recruiter:resource",
+    ("PATCH", "/api/v2/orgs/{organization_id}/matches/{match_id}/stage"): "recruiter:resource",
+    ("GET", "/api/v2/orgs/{organization_id}/matches/{match_id}/history"): "recruiter:resource",
+    ("GET", "/api/v2/orgs/{organization_id}/jobs/{job_id}/compare"): "recruiter:resource",
+    ("POST", "/api/v2/orgs/{organization_id}/matches/{match_id}/reports"): "recruiter:resource",
+    ("GET", "/api/v2/orgs/{organization_id}/matches/{match_id}/reports"): "recruiter:resource",
+    ("GET", "/api/v2/orgs/{organization_id}/reports/{report_id}"): "recruiter:resource",
+    ("GET", "/api/v2/orgs/{organization_id}/reports/{report_id}/pdf"): "recruiter:resource",
+    ("GET", "/api/v2/orgs/{organization_id}/matches/{match_id}/workflow"): "recruiter:resource",
+    ("POST", "/api/v2/orgs/{organization_id}/matches/{match_id}/workflow"): "recruiter:resource",
+    ("POST", "/api/v2/orgs/{organization_id}/matches/{match_id}/workflow/resume"): "recruiter:resource",
+    ("POST", "/api/v2/orgs/{organization_id}/matches/{match_id}/workflow/cancel"): "recruiter:resource",
     ("GET", "/api/v2/me/public-jobs"): "candidate",
     ("POST", "/api/v2/me/applications"): "candidate",
     ("GET", "/api/v2/me/applications"): "candidate",
@@ -98,6 +115,11 @@ BODIES = {
     ("POST", "/api/v2/orgs/{organization_id}/jobs/{job_id}/imports"): {"attestation": True, "file_count": 1},
     ("POST", "/api/v2/orgs/{organization_id}/profiles/{profile_id}/confirm"): {"warnings_acknowledged": True},
     ("POST", "/api/v2/orgs/{organization_id}/matches/{match_id}/reveal"): {"reason": "other", "note": "matrix check"},
+    ("POST", "/api/v2/orgs/{organization_id}/pipeline-stages"): {"name": "Matrix stage"},
+    ("PATCH", "/api/v2/orgs/{organization_id}/pipeline-stages/{stage_id}"): {"name": "Renamed stage"},
+    ("PATCH", "/api/v2/orgs/{organization_id}/matches/{match_id}/stage"): {"from_stage_id": "00000000-0000-4000-8000-000000000001", "to_stage_id": "00000000-0000-4000-8000-000000000002"},
+    ("POST", "/api/v2/orgs/{organization_id}/matches/{match_id}/reports"): {"locale": "fr"},
+    ("POST", "/api/v2/orgs/{organization_id}/matches/{match_id}/workflow/resume"): {"acknowledged": True},
     ("POST", "/api/v2/me/applications"): {"job_id": "00000000-0000-4000-8000-000000000000"},
     ("POST", "/api/v2/claims/inspect"): {"token": "A" * 43},
     ("POST", "/api/v2/claims/delete"): {"token": "A" * 43},
@@ -123,11 +145,13 @@ def operations(*kinds: str) -> list[tuple[str, str]]:
 def concrete(path: str, organization_id: object = None, owned: dict | None = None) -> str:
     owned = owned or {}
     url = path.replace("{organization_id}", str(organization_id or uuid.uuid4())).replace("{purpose}", "marketing")
-    for name in ("version_id", "target_id", "job_id", "batch_id", "profile_id", "match_id", "application_id"):
+    for name in ("version_id", "target_id", "job_id", "batch_id", "profile_id", "match_id", "application_id", "stage_id", "report_id"):
         url = url.replace("{" + name + "}", str(owned.get(name) or uuid.uuid4()))
     if path.endswith("/cv/diff"):
         version = owned.get("version_id") or uuid.uuid4()
         url += f"?from={version}&to={version}"
+    if path.endswith("/compare"):
+        url += f"?a={owned.get('match_id') or uuid.uuid4()}&b={owned.get('other_match_id') or uuid.uuid4()}"
     return url
 
 
@@ -284,19 +308,29 @@ def test_recruiters_never_reach_candidate_content(candidates):
 
 @pytest.fixture
 def organizations(v2_env):
-    """Org A with an offer, a batch, a ranked match and an imported profile still to review; org B empty."""
+    """Org A with an offer, a batch, two ranked matches (one with a ready report and a review
+    in progress) and an imported profile still to review; org B with its own offer."""
     from conftest import make_pdf
     from v2_helpers import fictional_cv, import_files, recruiter_job, run_worker
 
     clients = {name: new_v2_client().__enter__() for name in ("a", "b")}
     org_a, job = recruiter_job(clients["a"], "owner-a@example.com", "Org A")
     org_b, _ = recruiter_job(clients["b"], "owner-b@example.com", "Org B")
-    batch, _ = import_files(clients["a"], org_a, job, [make_pdf(fictional_cv(1, ["Python"])), make_pdf(fictional_cv(2, ["Docker"]))])
+    pdfs = [make_pdf(fictional_cv(1, ["Python"])), make_pdf(fictional_cv(2, ["Docker"])), make_pdf(fictional_cv(3, ["Python", "Docker"]))]
+    batch, _ = import_files(clients["a"], org_a, job, pdfs)
     run_worker(v2_env)
-    first, second = clients["a"].get(f"/api/v2/orgs/{org_a}/jobs/{job}/review-queue").json()
+    first, second, third = clients["a"].get(f"/api/v2/orgs/{org_a}/jobs/{job}/review-queue").json()
     match = unsafe(clients["a"], "POST", f"/api/v2/orgs/{org_a}/profiles/{first['profile_id']}/confirm", {"warnings_acknowledged": True}).json()
+    other = unsafe(clients["a"], "POST", f"/api/v2/orgs/{org_a}/profiles/{third['profile_id']}/confirm", {"warnings_acknowledged": True}).json()
     run_worker(v2_env)
-    owned = {"job_id": job, "batch_id": batch, "profile_id": second["profile_id"], "match_id": match["match_id"]}
+    report = unsafe(clients["a"], "POST", f"/api/v2/orgs/{org_a}/matches/{match['match_id']}/reports", {"locale": "fr"}).json()
+    run_worker(v2_env)
+    assert unsafe(clients["a"], "POST", f"/api/v2/orgs/{org_a}/matches/{match['match_id']}/workflow").status_code == 201
+    stage = clients["a"].get(f"/api/v2/orgs/{org_a}/pipeline-stages").json()[-1]
+    owned = {
+        "job_id": job, "batch_id": batch, "profile_id": second["profile_id"], "match_id": match["match_id"], "other_match_id": other["match_id"],
+        "stage_id": stage["id"], "report_id": report["id"],
+    }
     yield clients, org_a, org_b, owned
     for client in clients.values():
         client.__exit__(None, None, None)

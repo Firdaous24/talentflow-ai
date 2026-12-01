@@ -20,6 +20,8 @@ const OffersPage = lazy(() => import("./candidate/Offers").then((module) => ({ d
 const OfferPage = lazy(() => import("./candidate/Offers").then((module) => ({ default: module.OfferPage })));
 const JobsPage = lazy(() => import("./recruiter/Jobs").then((module) => ({ default: module.JobsPage })));
 const JobPage = lazy(() => import("./recruiter/Jobs").then((module) => ({ default: module.JobPage })));
+const PipelinePage = lazy(() => import("./recruiter/Pipeline").then((module) => ({ default: module.PipelinePage })));
+const ComparePage = lazy(() => import("./recruiter/Compare").then((module) => ({ default: module.ComparePage })));
 
 function RecruiterNav() {
   const { t } = useTranslation();
@@ -316,6 +318,8 @@ export function AccountSpace() {
           <>
             <Route path="jobs" element={<JobsPage org={account.organizations[0]?.id ?? null} />} />
             <Route path="jobs/:id" element={<JobPage org={account.organizations[0]?.id ?? null} />} />
+            <Route path="jobs/:id/pipeline" element={<PipelinePage org={account.organizations[0]?.id ?? null} />} />
+            <Route path="jobs/:id/compare" element={<ComparePage org={account.organizations[0]?.id ?? null} />} />
           </>
         )}
         <Route path="*" element={<Navigate to="/account" replace />} />

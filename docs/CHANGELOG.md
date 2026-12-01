@@ -1,9 +1,23 @@
 # Changelog
 
 Detailed delivery history and the validation recorded at each milestone. The [README](../README.md) describes the current state.
-Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles) and `v0.9.0` (candidate space).
+Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space) and `v0.10.0` (recruiter space).
 
-## Recruiter space — v0.10.0 (phase 8, branch `feat/v1-phase8`, not merged)
+## Pipeline, comparison and reports — v0.11.0 (phase 9, branch `feat/v1-phase9`, not merged)
+
+Fourth phase of the v1 platform. Details: [pipeline_phase9.md](pipeline_phase9.md).
+
+- **Pipeline:** configurable stages per organization (four translated defaults, rename, reorder, delete only when empty, 1 to 12). A match enters the first stage without any event; every later move is an explicit request that names the stage the person saw, is refused on a concurrent change, and is recorded with its author and time (`pipeline_events`, plus a pseudonymous `pipeline.moved` audit entry). No stage, « Décision » included, sends an e-mail or does anything to the candidate, whose own view shows no stage.
+- **Kanban:** native drag and drop with a complete keyboard alternative (a « Déplacer vers… » menu on every card: arrows, Home/End, Enter, Escape), a live announcement of each move, focus kept on the moved card, move history per card, anonymous cards ordered by time in the stage, never by the ranking.
+- **Two-profile comparison:** the same criteria side by side with the job clause and each CV's excerpts; no winner field, symmetric when A and B are swapped, profiles listed by alias.
+- **PDF evidence report:** requested through the API, rendered by the worker with PyMuPDF (no new dependency), exact quotes and code-point offsets, the ordering notice and the review status; anonymous unless the identity was revealed before the request (and never in the metadata); sealed with the CV version's key, downloaded with `no-store`, audited, deleted after 30 days.
+- **Persistent LangGraph review:** the demo's seven-node graph runs on a match and stops at its real `human_review` interrupt; the thread's checkpoints are exported after each execution, sealed in `workflow_runs`, and imported again by the next request, so the review resumes after a restart. Resuming needs an explicit acknowledgment, recorded with its author and time; any change of criteria or CV version makes the review stale.
+- **Rate limits for E2E runs:** every in-memory limit can be set with `RATE_LIMIT_<NAME>` (defaults unchanged); only the `compose.e2e.yaml` override raises the per-client sign-up and sign-in limits, so the Chromium scripts run back to back without restarting the backend.
+- **Isolation:** the 16 new operations are classified in the authorization matrix; stages, matches, reports and reviews of another organization answer 404. Migration `0004` is reversible and backfills default stages.
+
+Actual validation: **1041 backend tests** (955 existing + 86 for phase 9, including PDF text extraction and a review resumed from the database alone), **122 frontend tests**, ruff, ESLint, strict TypeScript, migrations `upgrade`/`downgrade`/`upgrade` + `alembic check`, and **fourteen real-API Chromium workflows** (the thirteen existing ones plus `pipeline-smoke.mjs`, which moves cards by mouse and by keyboard, checks Mailpit, and reads the downloaded PDF back) run back to back against the rebuilt Compose stack with the E2E override.
+
+## Recruiter space — v0.10.0 (phase 8, merged and tagged)
 
 Third phase of the v1 platform. Details: [recruiter_space_phase8.md](recruiter_space_phase8.md).
 
