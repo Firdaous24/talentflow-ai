@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field
 
-from app.api.v2.recruiter_schemas import Counts
+from app.api.v2.recruiter_schemas import Counts, MatchSource
 from app.api.v2.schemas import Schema
 from app.models.job import (
     CandidateRequirementEvidence,
@@ -45,7 +45,7 @@ class StageUpdate(Schema):
 class PipelineCard(Schema):
     match_id: uuid.UUID
     alias: int
-    source: Literal["import", "application"]
+    source: MatchSource
     status: Literal["pending", "current"]
     counts: Counts | None
     identity_revealed: bool
@@ -96,7 +96,7 @@ class MoveResult(Schema):
 class CompareSide(Schema):
     match_id: uuid.UUID
     alias: int
-    source: Literal["import", "application"]
+    source: MatchSource
     counts: Counts
     identity_revealed: bool
 
