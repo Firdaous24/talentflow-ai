@@ -54,7 +54,7 @@ from app.services import coverage, ranking
 from app.services.jobs import DeterministicJobAnalyzer, JobWorkflowError, validate_review
 from app.services.pdf import MAX_UPLOAD_BYTES
 from app.storage import cv as store
-from app.storage import matching
+from app.storage import discovery, matching
 from app.storage.crypto import DecryptionFailed
 
 router = APIRouter(prefix="/orgs/{organization_id}", tags=["Recruiter space"])
@@ -172,7 +172,7 @@ def update_job(organization_id: uuid.UUID, job_id: uuid.UUID, body: JobUpdate, u
         job.closed_at = utcnow()
     elif status != "closed":
         job.closed_at = None
-    job.status, job.visibility = status, visibility
+    discovery.set_publication(job, status, visibility)
     audit(db, settings, "job.updated", user.id, "job_offer", job.id, status=status, visibility=visibility)
     db.commit()
     return job_detail(job)
@@ -201,7 +201,7 @@ def review_job_requirements(organization_id: uuid.UUID, job_id: uuid.UUID, body:
     job.reviewed_requirements = [item.model_dump(mode="json") for item in body.requirements]
     job.criteria_confirmed_at = None
     if job.status == "open":
-        job.status, job.visibility = "draft", "private"  # An offer is never open on unconfirmed criteria.
+        discovery.set_publication(job, "draft", "private")  # An offer is never open on unconfirmed criteria.
     matching.invalidate_job(db, job.id)
     db.commit()
     return job_detail(job)

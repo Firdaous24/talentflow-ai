@@ -31,7 +31,7 @@ Password = Annotated[str, Field(min_length=12, max_length=128)]
 Token = Annotated[str, Field(min_length=20, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")]
 Locale = Literal["fr", "en"]
 SelfServiceRole = Literal["candidate", "recruiter"]
-EditablePurpose = Literal["processing", "recruiter_visibility", "model_assistance", "marketing"]
+EditablePurpose = Literal["processing", "recruiter_visibility", "model_assistance", "marketing", "notifications"]
 
 
 class RegisterRequest(Schema):
