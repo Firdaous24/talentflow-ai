@@ -2,15 +2,18 @@
 
 Assistant de recrutement local-first fondé sur les preuves documentaires, la revue humaine et la traçabilité.
 React 19 / TypeScript / Vite → FastAPI / Pydantic → services déterministes (PyMuPDF, analyse d'offre FR/EN,
-comparaison par preuves) + orchestration LangGraph locale avec interrupt/resume (Phase 5). Dernier jalon : `v0.10.0` (espace recruteur, classement anonyme).
+comparaison par preuves) + orchestration LangGraph locale avec interrupt/resume (Phase 5). Dernier jalon : `v0.11.0` (pipeline, comparaison, rapports).
 Plateforme v1 en cours ([docs/V1_DESIGN.md](docs/V1_DESIGN.md), décisions §11) : la phase 6 (`v0.8.0`) rend
 **PostgreSQL obligatoire** (SQLAlchemy 2 + Alembic) et ajoute les comptes à rôle sous `/api/v2` ([docs/accounts_phase6.md](docs/accounts_phase6.md)) ;
 la phase 7 (`v0.9.0`) ajoute l'espace candidat : CV versionnés **chiffrés**, offres, couverture et écarts
 ([docs/candidate_space_phase7.md](docs/candidate_space_phase7.md)) ; la phase 8 (`v0.10.0`) ajoute l'espace
 recruteur : import en masse attesté, file Postgres traitée par le worker, **classement anonyme lexicographique**, levée d'anonymat
-motivée ([docs/recruiter_space_phase8.md](docs/recruiter_space_phase8.md)) ; la phase 9 (`v0.11.0`, branche `feat/v1-phase9`) ajoute le
+motivée ([docs/recruiter_space_phase8.md](docs/recruiter_space_phase8.md)) ; la phase 9 (`v0.11.0`) ajoute le
 **pipeline Kanban** (déplacements explicites et journalisés, alternative clavier), la comparaison de deux profils, le **rapport PDF**
-rendu par le worker et la revue LangGraph **persistée** par correspondance ([docs/pipeline_phase9.md](docs/pipeline_phase9.md)).
+rendu par le worker et la revue LangGraph **persistée** par correspondance ([docs/pipeline_phase9.md](docs/pipeline_phase9.md)) ;
+la phase 10 (`v0.12.0`, branche `feat/v1-phase10`) ajoute les **recommandations** (offres publiques triées par la clé du classement,
+avec chiffres et preuves), la **découverte anonyme** des candidat·es qui ont activé la visibilité et les **notifications dans
+l'application**, sur accord explicite et sans e-mail ([docs/discovery_phase10.md](docs/discovery_phase10.md)).
 `/api/v1` reste la démo publique, sans compte.
 
 ## Commandes validées sous Windows (Git Bash)
@@ -20,7 +23,7 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 
 ### Backend (Python 3.11, venv `backend/.venv`)
 - Tests : `cd backend && PYTHONDONTWRITEBYTECODE=1 .venv/Scripts/python.exe -m pytest -p no:cacheprovider -q`
-  (référence phase 9 : **1041 passés** avec `TEST_DATABASE_URL` ; sans elle, 729 passent et les 312 tests sur base sont ignorés).
+  (référence phase 10 : **1086 passés** avec `TEST_DATABASE_URL` ; sans elle, 733 passent et les 353 tests sur base sont ignorés).
   `TEST_DATABASE_URL` doit viser une base **jetable** (les fixtures font `downgrade base` puis `TRUNCATE`) : jamais la base Compose.
   Exemple : `docker run -d --rm --name tf-test-pg -p 127.0.0.1:55432:5432 -e POSTGRES_DB=talentflow_test -e POSTGRES_USER=talentflow_test -e POSTGRES_PASSWORD=test-only-local postgres:17.11-bookworm`
 - Migrations : `.venv/Scripts/python.exe -m alembic upgrade head` (URL via `DATABASE_URL` ou `POSTGRES_*`) ; toute migration est réversible
@@ -33,7 +36,7 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 
 ### Frontend (`frontend/`)
 - Installation : `npm ci` (le `node_modules` doit être installé avec le Node Windows, pas dans Docker)
-- Tests : `npx vitest run` (référence : **122 passés**, 14 fichiers). Node local = **22 LTS** (winget `OpenJS.NodeJS.22`), comme l'image Docker.
+- Tests : `npx vitest run` (référence : **131 passés**, 15 fichiers ; délai `asyncUtilTimeout` de 5 s pour les pages chargées à la demande, `src/test/setup.ts`). Node local = **22 LTS** (winget `OpenJS.NodeJS.22`), comme l'image Docker.
   **Lancer depuis un chemin en `C:` majuscule** (`cd "C:/Users/MSI/Desktop/talentflow-ai/frontend"`) : si le dossier courant s'écrit `c:`
   en minuscule (terminal VS Code), vitest charge deux instances et échoue au chargement (« failed to find the current suite »),
   quelle que soit la version de Node. En cas de doute, l'image Docker fait référence : `docker build --target test -t talentflow-ai-frontend-test:local frontend && docker run --rm talentflow-ai-frontend-test:local npx vitest run`.
@@ -50,12 +53,13 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
   Les ports 127.0.0.1:8000, :5173 et :8025 doivent être libres. Le volume `postgres_data` ne doit jamais être supprimé.
 - Tests backend conteneur : `docker compose -f docker-compose.yml -f compose.test.yaml run --rm backend` (base `test-db` en tmpfs, distincte de `postgres_data`)
 - Tests frontend conteneur : `docker build --target test -t talentflow-ai-frontend-test:local frontend && docker run --rm talentflow-ai-frontend-test:local npm test`
-- E2E Chromium (14 scripts, dont `demo-smoke.mjs`, `auth-smoke.mjs`, `candidate-smoke.mjs`, `recruiter-smoke.mjs` et `pipeline-smoke.mjs`,
+- E2E Chromium (15 scripts, dont `demo-smoke.mjs`, `auth-smoke.mjs`, `candidate-smoke.mjs`, `recruiter-smoke.mjs`, `pipeline-smoke.mjs` et `discovery-smoke.mjs`,
   qui attendent le worker) : voir `docs/agent_workflow_testing.md` (certains scripts exigent un montage `/fixtures` du dossier
-  `backend/tests/fixtures` ; `comparison-workflow-smoke.mjs` avec `-e NATIVE_MOUSE=1`). `auth-smoke.mjs` et `pipeline-smoke.mjs` lisent Mailpit ;
+  `backend/tests/fixtures` ; `comparison-workflow-smoke.mjs` avec `-e NATIVE_MOUSE=1`). `auth-smoke.mjs`, `pipeline-smoke.mjs` et `discovery-smoke.mjs` lisent Mailpit ;
   `pipeline-smoke.mjs` relit le texte du PDF téléchargé (tables ToUnicode, zlib de Node, sans dépendance).
   Captures : `screenshots-phase6.mjs` (écrans publics), `screenshots-phase7.mjs` (espace candidat), `screenshots-phase8.mjs`
-  (espace recruteur) et `screenshots-phase9.mjs` (pipeline, comparaison, revue, rapport) avec `-v <dossier>:/out`. Les E2E et captures suppriment les comptes fictifs qu'ils créent.
+  (espace recruteur), `screenshots-phase9.mjs` (pipeline, comparaison, revue, rapport) et `screenshots-phase10.mjs` (recommandations,
+  découverte, notifications) avec `-v <dossier>:/out`. Les E2E et captures suppriment les comptes fictifs qu'ils créent.
   Glisser-déposer Playwright : viser une cible visible sans défilement (`targetPosition`), sinon Chromium prend la carte sous le pointeur après le défilement.
   L'inscription est limitée à 10 par heure et par client (en mémoire). Pour enchaîner les scripts, démarrer `backend` avec l'override
   dédié : `docker compose -f docker-compose.yml -f compose.e2e.yaml up -d --wait backend`, puis revenir aux valeurs par défaut avec
@@ -96,6 +100,8 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
   scellés avec la clé de la version du CV dans `workflow_runs` (`storage/workflows.py`).
 - Rapports PDF : rendus par PyMuPDF (`services/report_pdf.py`, pas de WeasyPrint) dans le worker ; citations en police à chasse fixe
   pour éviter les ligatures (le texte extrait doit égaler la source).
+- `rowcount` d'un `INSERT … SELECT` (psycopg) : non fiable (-1) ; compter les lignes via `RETURNING` (cf. `discovery.sync`).
+  L'horloge simulée de `run_once` purge aussi les sessions : se reconnecter dans le test après une rétention.
 - Node local (22 LTS, Windows) et image Docker (`node:22-alpine`) ont la même version majeure ; en cas d'écart de comportement, la référence est Docker.
 
 ## Conventions
@@ -116,6 +122,12 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
   sous la liste. La levée d'anonymat est volontaire, motivée et journalisée (jamais l'identité ni la note dans l'audit).
 - Un candidat inscrit n'est visible d'un recruteur que tant que son consentement `recruiter_visibility` est actif :
   la règle vit dans `storage/matching.visible_profile()` et ne se recopie jamais.
+- Recommandations et découverte (`storage/discovery.py`) : une seule couverture par offre publique et candidat·e, lue des deux côtés ;
+  tri par `ranking.rank` sur les comptes documentés, jamais une proportion. La découverte ne porte que sur les offres ouvertes et
+  publiques, passe par `visible_profile()` et reste anonyme (« Profil D-n ») ; l'ajout au pipeline est explicite, profil par profil,
+  et le retrait d'un·e candidat·e est respecté (`discovery_opt_outs`).
+- Notifications : dans l'application seulement, jamais d'e-mail ; seul `storage/notifications.notify()` les crée, et seulement si le
+  consentement `notifications` est actif. Aucune notification liée à un rang.
 - Aucune décision ni recommandation automatique d'embauche ; aucune action liée au rang (rejet, acceptation, e-mail).
 - Pipeline (`storage/pipeline.py`) : un déplacement entre étapes est toujours une action humaine explicite (étape vue → étape cible),
   journalisée avec l'auteur et l'heure (`pipeline_events` et audit). L'entrée dans la première étape n'est pas un déplacement.

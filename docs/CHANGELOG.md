@@ -1,9 +1,21 @@
 # Changelog
 
 Detailed delivery history and the validation recorded at each milestone. The [README](../README.md) describes the current state.
-Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space) and `v0.10.0` (recruiter space).
+Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space), `v0.10.0` (recruiter space) and `v0.11.0` (pipeline, comparison and reports).
 
-## Pipeline, comparison and reports — v0.11.0 (phase 9, branch `feat/v1-phase9`, not merged)
+## Discovery, recommendations and notifications — v0.12.0 (phase 10, branch `feat/v1-phase10`, not merged)
+
+Fifth phase of the v1 platform. Details: [discovery_phase10.md](discovery_phase10.md).
+
+- **Recommendations:** every open, public offer with the documentary coverage of the candidate's latest confirmed CV, ordered by the ranking's own key on documented counts (totals never enter it, so no offer is ranked by a proportion), ties grouped in publication order. Each count links to its evidence; the detail shows every criterion side by side, the gaps and the application state. No score, percentage or "match".
+- **Shared coverage:** one encrypted row per (public offer, registered candidate), computed by the worker with `compare_job` on the qualification-only projection and kept in step with new CV versions and criteria; the candidate's recommendations and the organization's discovery read the same rows, so both see exactly the same counts.
+- **Discovery:** for an open, public offer, the registered candidates whose « visible par les recruteurs » consent is active, anonymous (« Profil D-n », numbered only when first shown), through the single `visible_profile()` rule: withdrawing the consent removes them at once. Adding a profile to the pipeline is an explicit, audited request, one profile at a time (source « Découverte », first stage, no event). A candidate who leaves an offer is not proposed again by its discovery unless they apply.
+- **In-app notifications:** a new `notifications` consent purpose (versioned, never pre-ticked, revocable with immediate effect) for every role; `notify()` is the only writer and checks it in the same transaction. Candidates hear about offers published after their consent (once, with the recommendation's counts) and about an organization adding their profile; recruiters about new applications, only while the candidate is visible. No e-mail is sent; notifications are deleted after 90 days.
+- **Isolation:** the 10 new operations are classified in the authorization matrix; another organization's discovery and another account's notifications answer 404. Migration `0005` is reversible.
+
+Actual validation: **1086 backend tests** (1041 existing + 45 for phase 10, including property tests of the recommendation order on generated offers, immediate consent withdrawal and a reversible migration), **131 frontend tests**, ruff, ESLint, strict TypeScript, migrations `upgrade`/`downgrade`/`upgrade` + `alembic check`, and **fifteen real-API Chromium workflows** (the fourteen existing ones plus `discovery-smoke.mjs`: recommendations by documented counts with evidence, anonymous discovery of opted-in candidates only, immediate withdrawal, explicit addition, opt-in notifications, no e-mail) run back to back against the rebuilt Compose stack with the E2E override.
+
+## Pipeline, comparison and reports — v0.11.0 (phase 9, merged and tagged)
 
 Fourth phase of the v1 platform. Details: [pipeline_phase9.md](pipeline_phase9.md).
 
