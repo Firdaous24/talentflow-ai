@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Send } from "lucide-react";
 import { AuthApiError } from "../../auth/api";
@@ -56,6 +57,7 @@ export function PublicOffers() {
               <li key={job.id}>
                 <strong>{job.title || t("candidate.offers.untitled")}</strong>
                 <span className="subtle">{job.organization} · {t("applications.criteria", { count: job.requirement_count })}</span>
+                <Link to={`/account/recommendations/${job.id}`} aria-label={`${t("applications.coverage")} · ${job.title ?? ""} · ${job.organization}`}>{t("applications.coverage")}</Link>
                 {job.applied ? (
                   <StatusPill status="documented">{t("applications.applied")}</StatusPill>
                 ) : (
@@ -78,7 +80,10 @@ export function PublicOffers() {
               <li key={application.id}>
                 <strong>{application.job_title || t("candidate.offers.untitled")}</strong>
                 <span className="subtle">{application.organization} · {formatDate(application.created_at, i18n.language)}</span>
-                <Badge tone={application.visible_to_recruiters ? "green" : "neutral"}>{application.visible_to_recruiters ? t("applications.visible") : t("applications.hidden")}</Badge>
+                <span className="version-main">
+                  {application.source !== "application" && <Badge tone="violet">{t(`applications.source.${application.source}`)}</Badge>}
+                  <Badge tone={application.visible_to_recruiters ? "green" : "neutral"}>{application.visible_to_recruiters ? t("applications.visible") : t("applications.hidden")}</Badge>
+                </span>
                 <button type="button" className="button ghost" onClick={() => void run(() => applicationsApi.withdraw(application.id))}>{t("applications.withdraw")}</button>
               </li>
             ))}

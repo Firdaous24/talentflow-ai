@@ -102,7 +102,7 @@ describe("Candidate space", () => {
     expect(within(path).getByRole("link", { name: "Prochaine étape : Revoir et confirmer mon CV" })).toHaveAttribute("href", "/account/cv");
     expect(within(path).getByText(/Version 1 · À revoir/)).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Espace candidat" });
-    expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/account", "/account/cv", "/account/offers"]);
+    expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/account", "/account/cv", "/account/offers", "/account/recommendations"]);
 
     await user.click(screen.getByRole("button", { name: "Exporter mes données" }));
     expect(await screen.findByText("Export téléchargé.")).toBeInTheDocument();

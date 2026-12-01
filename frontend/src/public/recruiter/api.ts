@@ -6,6 +6,8 @@ import type { TargetDetail } from "../candidate/api";
 export type JobStatus = "draft" | "open" | "closed";
 export type Visibility = "private" | "public";
 export type RevealReason = "interview_scheduled" | "reference_check" | "candidate_request" | "other";
+/** How a profile entered an offer: imported, applied, or added from discovery (phase 10). */
+export type MatchSource = "import" | "application" | "discovery";
 export interface OrgJobSummary { id: string; title: string | null; created_at: string; status: JobStatus; visibility: Visibility; requirement_count: number; criteria_confirmed_at: string | null; ranked: number; pending: number; to_review: number }
 export interface OrgJobDetail extends TargetDetail { status: JobStatus; visibility: Visibility }
 export interface ImportBatch {
@@ -22,7 +24,7 @@ export interface ImportBatch {
 }
 export interface ReviewItem { profile_id: string; batch_id: string; position: number; page_count: number; qualifications: QualificationProfile; warnings: string[]; expires_at: string }
 export interface Counts { required_documented: number; required_total: number; preferred_documented: number; preferred_total: number; needs_review: number }
-export interface RankingEntry { match_id: string; alias: number; source: "import" | "application"; counts: Counts; identity_revealed: boolean }
+export interface RankingEntry { match_id: string; alias: number; source: MatchSource; counts: Counts; identity_revealed: boolean }
 export interface RankingGroup { required_documented: number; preferred_documented: number; needs_review: number; tie_order: "arrival_not_meaningful"; entries: RankingEntry[] }
 export interface Ranking { job_id: string; notice: string; sort_key: string; groups: RankingGroup[]; pending: number; to_review: number }
 export interface Identity { full_name: string | null; email: string | null; phone: string | null; linkedin_url: string | null; github_url: string | null }
@@ -30,7 +32,7 @@ export interface MatchDetail {
   match_id: string;
   job_id: string;
   alias: number;
-  source: "import" | "application";
+  source: MatchSource;
   counts: Counts;
   comparisons: RequirementComparison[];
   technical_evidence: TechnicalEvidence[];
@@ -82,18 +84,22 @@ export function recruiterApi(org: string) {
     startWorkflow: (match: string) => call<WorkflowRun>("POST", `${base}/matches/${match}/workflow`),
     acknowledgeWorkflow: (match: string) => call<WorkflowRun>("POST", `${base}/matches/${match}/workflow/resume`, { acknowledged: true }),
     cancelWorkflow: (match: string) => call<WorkflowRun>("POST", `${base}/matches/${match}/workflow/cancel`),
+    // Phase 10: anonymous discovery of opt-in candidates for an open, public offer.
+    discovery: (job: string) => call<Discovery>("GET", `${base}/jobs/${job}/discovery`),
+    discovered: (coverage: string) => call<DiscoveryDetail>("GET", `${base}/discovery/${coverage}`),
+    addDiscovered: (coverage: string) => call<{ match_id: string; alias: number; source: "discovery" }>("POST", `${base}/discovery/${coverage}/add`),
   };
 }
 
 export type StageKey = "new" | "shortlisted" | "interview" | "decision";
 export interface Stage { id: string; key: StageKey | null; name: string | null; position: number; match_count: number }
-export interface PipelineCard { match_id: string; alias: number; source: "import" | "application"; status: "pending" | "current"; counts: Counts | null; identity_revealed: boolean; stage_changed_at: string }
+export interface PipelineCard { match_id: string; alias: number; source: MatchSource; status: "pending" | "current"; counts: Counts | null; identity_revealed: boolean; stage_changed_at: string }
 export interface Pipeline { job_id: string; notice: string; card_order: string; columns: { stage: Stage; cards: PipelineCard[] }[] }
 export interface StageLabel { key: StageKey | null; name: string | null }
 export interface PipelineEvent { id: string; at: string; actor_email: string | null; from_stage: StageLabel; to_stage: StageLabel }
 export interface MoveResult { card: PipelineCard; event: PipelineEvent }
 export interface MatchHistory { match_id: string; entered_at: string; events: PipelineEvent[] }
-export interface CompareSide { match_id: string; alias: number; source: "import" | "application"; counts: Counts; identity_revealed: boolean }
+export interface CompareSide { match_id: string; alias: number; source: MatchSource; counts: Counts; identity_revealed: boolean }
 export interface CompareCell { status: RequirementComparison["status"]; candidate_evidence: RequirementComparison["candidate_evidence"] }
 export interface CompareRow {
   requirement_id: string;
@@ -122,8 +128,13 @@ export interface WorkflowRun {
   acknowledged_by_email: string | null;
 }
 
+export interface DiscoveryEntry { coverage_id: string; alias: number; counts: Counts }
+export interface DiscoveryGroup { required_documented: number; preferred_documented: number; needs_review: number; tie_order: "arrival_not_meaningful"; entries: DiscoveryEntry[] }
+export interface Discovery { job_id: string; notice: string; sort_key: string; scope: "opt_in_candidates_anonymous"; groups: DiscoveryGroup[]; pending: number }
+export interface DiscoveryDetail { coverage_id: string; job_id: string; alias: number; counts: Counts; comparisons: RequirementComparison[]; technical_evidence: TechnicalEvidence[]; job_source_text: string }
+
 export interface PublicJob { id: string; title: string | null; organization: string; requirement_count: number; applied: boolean }
-export interface Application { id: string; job_id: string; job_title: string | null; organization: string; created_at: string; visible_to_recruiters: boolean }
+export interface Application { id: string; job_id: string; job_title: string | null; organization: string; created_at: string; visible_to_recruiters: boolean; source: MatchSource }
 
 export const applicationsApi = {
   publicJobs: () => call<PublicJob[]>("GET", "/api/v2/me/public-jobs"),

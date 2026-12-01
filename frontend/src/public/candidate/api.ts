@@ -2,6 +2,7 @@ import { call } from "../../auth/api";
 import type { CVVersionSummary } from "../../auth/api";
 import type { CandidateProfile, CVParsingResponse } from "../../types";
 import type { JobAnalysisResponse, RequirementCategory, RequirementClassification, RequirementComparison, ReviewedRequirement, TechnicalEvidence } from "../../jobTypes";
+import type { Counts, MatchSource } from "../recruiter/api";
 
 /** Candidate space (/api/v2/me): every response is the signed-in candidate's own data. */
 export interface CVVersionDetail extends CVVersionSummary {
@@ -51,6 +52,36 @@ export interface Gap {
   reason: "duration_or_level" | "equivalence" | "language_level" | "context" | null;
 }
 
+/** Phase 10: open, public offers ordered by the documentary coverage of the confirmed CV. Counts only, never a percentage. */
+export interface RecommendationEntry { job_id: string; title: string | null; organization: string; published_at: string | null; counts: Counts; application: MatchSource | null }
+export interface RecommendationGroup { required_documented: number; preferred_documented: number; needs_review: number; tie_order: "publication_not_meaningful"; entries: RecommendationEntry[] }
+export interface Recommendations {
+  notice: "documentary_coverage_not_an_evaluation";
+  sort_key: string;
+  cv_status: "confirmed" | "missing" | "to_review";
+  cv_version: { id: string; number: number } | null;
+  newer_version_to_confirm: boolean;
+  public_offers: number;
+  pending: number;
+  groups: RecommendationGroup[];
+}
+export interface RecommendationDetail {
+  job_id: string;
+  title: string | null;
+  organization: string;
+  published_at: string | null;
+  source_text: string;
+  cv_version: { id: string; number: number };
+  counts: CoverageCounts;
+  comparisons: RequirementComparison[];
+  technical_evidence: TechnicalEvidence[];
+  warnings: string[];
+  gaps: Gap[];
+  application: { id: string; source: MatchSource; created_at: string } | null;
+  method: string;
+  notice: "documentary_coverage_not_an_evaluation";
+}
+
 export const candidateApi = {
   versions: () => call<CVVersionSummary[]>("GET", "/api/v2/me/cv/versions"),
   version: (id: string) => call<CVVersionDetail>("GET", `/api/v2/me/cv/versions/${id}`),
@@ -72,6 +103,8 @@ export const candidateApi = {
   coverage: (id: string) => call<CoverageReport>("GET", `/api/v2/me/targets/${id}/coverage`),
   gaps: (id: string) => call<{ target_id: string; cv_version: { id: string; number: number }; gaps: Gap[] }>("GET", `/api/v2/me/targets/${id}/gaps`),
   exportData: () => call<Record<string, unknown>>("GET", "/api/v2/me/export"),
+  recommendations: () => call<Recommendations>("GET", "/api/v2/me/recommendations"),
+  recommendation: (jobId: string) => call<RecommendationDetail>("GET", `/api/v2/me/recommendations/${jobId}`),
 };
 
 /** Saves a JSON document through a temporary link: nothing is written to browser storage. */
