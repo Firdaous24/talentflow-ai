@@ -160,12 +160,13 @@ try {
     await theme(recruiter, value);
     await recruiter.goto(discoverUrl);
     await until(recruiter, async () => (await list.count()) > 0 && (await list.locator(".ranking-row").count()) === 3 && (await recruiter.getByText(/en cours de calcul/).count()) === 0);
+    await scrollTo(recruiter, recruiter.getByRole("region", { name: "Découvrir des profils", exact: true }), 24);
     await shot(recruiter, "recruiter-discovery", value);
     const top = await list.locator(".ranking-alias").first().textContent();
     await list.getByRole("group", { name: top, exact: true }).getByRole("button", { name: /^Ouvrir les preuves : \d+\/\d+ requis$/ }).click();
     const panel = recruiter.getByRole("region", { name: `Preuves · ${top}`, exact: true });
     await panel.getByRole("article").first().waitFor();
-    await scrollTo(recruiter, panel, 24);
+    await scrollTo(recruiter, panel.getByRole("group", { name: "Ajouter au pipeline" }), 560);
     await shot(recruiter, "recruiter-discovery-evidence", value);
     if (value === "dark") {
       await panel.getByRole("button", { name: "Ajouter au pipeline de l'offre" }).click();
@@ -181,6 +182,7 @@ try {
     await a.goto(`${base}/account/recommendations`);
     const recommended = a.getByRole("list", { name: "Offres recommandées" });
     await until(a, async () => (await recommended.count()) > 0 && (await recommended.locator(".recommendation-row").count()) === 3 && (await a.getByText(/en cours de calcul/).count()) === 0);
+    await scrollTo(a, a.getByRole("region", { name: "Offres publiques recommandées" }), 24);
     await shot(a, "candidate-recommendations", value);
     await a.goto(`${base}/account/recommendations/${backendId}?filter=required`);
     const coverage = a.getByRole("region", { name: "Couverture documentaire", exact: true });
@@ -189,10 +191,12 @@ try {
     await shot(a, "candidate-recommendation-evidence", value);
     await a.goto(`${base}/account/notifications`);
     await a.getByRole("list", { name: "Notifications", exact: true }).getByRole("listitem").nth(2).waitFor();
+    await scrollTo(a, a.getByRole("region", { name: "Votre accord" }), 16);
     await shot(a, "candidate-notifications", value);
     await theme(recruiter, value);
     await recruiter.goto(`${base}/account/notifications`);
     await recruiter.getByRole("list", { name: "Notifications", exact: true }).getByRole("listitem").first().waitFor();
+    await scrollTo(recruiter, recruiter.getByRole("region", { name: "Votre accord" }), 16);
     await shot(recruiter, "recruiter-notifications", value);
   }
 
