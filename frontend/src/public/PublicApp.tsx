@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Layers3 } from "lucide-react";
 import { AuthProvider, useAuth } from "../auth/AuthContext";
 import { ThemeToggle } from "../components/ThemeToggle";
-import { LANGUAGES, currentLanguage, setLanguage } from "../i18n";
+import { LANGUAGES, currentLanguage, direction, setLanguage } from "../i18n";
 import { AccountSpace } from "./AccountSpace";
 import { Claim } from "./Claim";
 import { ForgotPassword, ResetPassword } from "./Password";
@@ -66,7 +66,7 @@ function Header() {
 function Shell() {
   const { t } = useTranslation();
   return (
-    <div className="public" lang={currentLanguage()}>
+    <div className="public" lang={currentLanguage()} dir={direction(currentLanguage())}>
       <div className="demo-banner" role="note">
         <strong>{t("common.demoBanner")}</strong>
         <span>{t("common.demoBannerDetail")}</span>

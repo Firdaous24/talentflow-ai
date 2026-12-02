@@ -7,7 +7,7 @@ import { AuthApiError, authApi } from "../auth/api";
 import type { Account, CandidateOverview, Consents, Locale, Organization } from "../auth/api";
 import { useAuth } from "../auth/AuthContext";
 import { Skeleton } from "../components/ui";
-import { setLanguage } from "../i18n";
+import { intlLocale, setLanguage } from "../i18n";
 import { CandidateHome, CandidateNav, DataPanel } from "./candidate/Home";
 import { NotificationBell } from "./NotificationBell";
 import { Field, Notice, PasswordField, useDocumentTitle, useErrorText } from "./shared";
@@ -40,7 +40,7 @@ function RecruiterNav() {
 }
 
 function formatDate(value: string, language: string) {
-  return new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(new Date(value));
+  return new Intl.DateTimeFormat(intlLocale(language), { dateStyle: "medium" }).format(new Date(value));
 }
 
 function CandidatePanel({ consents, onConsents }: { consents: Consents | null; onConsents: (value: Consents) => void }) {
@@ -217,6 +217,7 @@ function PreferencesPanel({ account, onAccount }: { account: Account; onAccount:
         <select id="account-locale" value={account.locale} onChange={(event) => void change(event.target.value as Locale)}>
           <option value="fr">{t("common.language.fr")}</option>
           <option value="en">{t("common.language.en")}</option>
+          <option value="ar">{t("common.language.ar")}</option>
         </select>
       </div>
       {saved && <Notice tone="success">{t("account.saved")}</Notice>}

@@ -128,6 +128,7 @@ export function Register() {
             <select id="register-locale" value={locale} onChange={(event) => setLocale(event.target.value as Locale)}>
               <option value="fr">{t("common.language.fr")}</option>
               <option value="en">{t("common.language.en")}</option>
+              <option value="ar">{t("common.language.ar")}</option>
             </select>
           </div>
           <fieldset className="consent-group">

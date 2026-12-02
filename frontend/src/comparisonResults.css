@@ -27,7 +27,7 @@
   line-height: 1.7;
 }
 .comparison-full-field [data-full-source] {
-  border-left: 2px solid var(--accent-line);
+  border-inline-start: 2px solid var(--accent-line);
   padding: 10px;
   line-height: 1.7;
   color: var(--text-muted);
@@ -144,7 +144,7 @@
 }
 .comparison-review-boundary > summary::after {
   content: "+";
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .comparison-review-boundary[open] > summary::after {
   content: "−";
@@ -247,7 +247,7 @@
   margin: 8px 0 0;
   padding: 10px;
   background: var(--accent-soft);
-  border-left: 2px solid var(--accent-line);
+  border-inline-start: 2px solid var(--accent-line);
   border-radius: 4px;
   color: var(--text-muted);
   font-size: var(--text-sm);
@@ -321,7 +321,7 @@
 }
 .comparison-interpretation-section a span {
   color: var(--text-faint);
-  margin-right: 4px;
+  margin-inline-end: 4px;
   font-size: var(--text-xs);
 }
 .comparison-toolbar {

@@ -61,7 +61,7 @@ export function OffersPage() {
           <form className="auth-form" onSubmit={(event) => void submit(event)}>
             <div className="auth-field">
               <label htmlFor={textId}>{t("candidate.offers.paste")}</label>
-              <textarea id={textId} rows={10} value={text} maxLength={30000} aria-describedby={`${textId}-hint`} onChange={(event) => setText(event.target.value)} />
+              <textarea id={textId} dir="auto" rows={10} value={text} maxLength={30000} aria-describedby={`${textId}-hint`} onChange={(event) => setText(event.target.value)} />
               <p id={`${textId}-hint`} className="auth-hint">{t("candidate.offers.pasteHint")}</p>
             </div>
             {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}
@@ -78,7 +78,7 @@ export function OffersPage() {
             <ul className="offer-list" aria-label={t("candidate.offers.listTitle")}>
               {targets.map((target) => (
                 <li key={target.id}>
-                  <Link to={`/account/offers/${target.id}`}>{target.title || t("candidate.offers.untitled")}</Link>
+                  <Link to={`/account/offers/${target.id}`}><bdi>{target.title || t("candidate.offers.untitled")}</bdi></Link>
                   <span className="subtle">{formatDate(target.created_at, i18n.language)} · {t("candidate.offers.criteria", { count: target.requirement_count })}</span>
                   <StatusPill status={target.criteria_confirmed_at ? "documented" : "neutral"}>{target.criteria_confirmed_at ? t("candidate.offers.confirmed") : t("candidate.offers.toReview")}</StatusPill>
                 </li>
@@ -137,7 +137,7 @@ export function Criteria<T extends TargetDetail>({ target, onChange, api }: { ta
           <li key={item.id} className="criteria-row">
             <span className="criteria-id">{item.id}</span>
             <div className="criteria-fields">
-              <input aria-label={t("candidate.offer.text", { id: item.id })} value={item.text} maxLength={2000} onChange={(event) => edit(item.id, { text: event.target.value })} />
+              <input dir="auto" aria-label={t("candidate.offer.text", { id: item.id })} value={item.text} maxLength={2000} onChange={(event) => edit(item.id, { text: event.target.value })} />
               <select aria-label={t("candidate.offer.category", { id: item.id })} value={item.category} onChange={(event) => edit(item.id, { category: event.target.value as RequirementCategory })}>
                 {CATEGORIES.map((category) => <option key={category} value={category}>{t(`candidate.offer.categories.${category}`)}</option>)}
               </select>
@@ -222,13 +222,13 @@ export function OfferPage() {
         <>
           <div className="page-heading">
             <div>
-              <h2 className="candidate-title">{target.title || t("candidate.offers.untitled")}</h2>
+              <h2 className="candidate-title"><bdi>{target.title || t("candidate.offers.untitled")}</bdi></h2>
             </div>
             <button type="button" className="button ghost" onClick={() => void remove()}><Trash2 size={15} aria-hidden="true" />{t("candidate.offer.deleteOffer")}</button>
           </div>
           <details className="card account-card offer-source">
             <summary>{t("candidate.offer.source")}</summary>
-            <pre>{target.source_text}</pre>
+            <pre dir="auto">{target.source_text}</pre>
           </details>
           <Criteria key={target.id} target={target} onChange={setTarget} />
           {blocked && (

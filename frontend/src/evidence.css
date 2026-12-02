@@ -41,7 +41,7 @@
 /* Requirement cards */
 .comparison-evidence-card {
   border: var(--rule) solid var(--line);
-  border-left: 3px solid var(--line-strong);
+  border-inline-start: 3px solid var(--line-strong);
   border-radius: var(--radius-md);
   background: var(--surface);
   transition: box-shadow var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
@@ -50,13 +50,13 @@
   box-shadow: var(--shadow-md);
 }
 .comparison-evidence-card.documented {
-  border-left-color: var(--documented-solid);
+  border-inline-start-color: var(--documented-solid);
 }
 .comparison-evidence-card.needs_review {
-  border-left-color: var(--review-solid);
+  border-inline-start-color: var(--review-solid);
 }
 .comparison-evidence-card.not_documented {
-  border-left-color: var(--absent-solid);
+  border-inline-start-color: var(--absent-solid);
 }
 .comparison-status {
   display: inline-flex;
@@ -174,8 +174,8 @@
   position: absolute;
   top: 28px;
   bottom: 12px;
-  left: 50%;
-  border-left: var(--rule) dashed var(--line-strong);
+  inset-inline-start: 50%;
+  border-inline-start: var(--rule) dashed var(--line-strong);
 }
 .evidence-bridge-mark {
   position: relative;

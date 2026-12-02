@@ -18,7 +18,7 @@
   width: var(--sidebar-width);
   padding: var(--space-6) var(--space-4) 0;
   background: var(--surface);
-  border-right: var(--rule) solid var(--line);
+  border-inline-end: var(--rule) solid var(--line);
   overflow-y: auto;
 }
 .brand {
@@ -84,7 +84,7 @@
   color: var(--text-faint);
 }
 .workspace-label .badge {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .workspace-mark {
   display: grid;
@@ -136,7 +136,7 @@
 .nav-item.active::before {
   content: "";
   position: absolute;
-  left: -16px;
+  inset-inline-start: -16px;
   top: 8px;
   bottom: 8px;
   width: 3px;
@@ -144,7 +144,7 @@
   background: var(--accent);
 }
 .soon-dot {
-  margin-left: auto;
+  margin-inline-start: auto;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -185,7 +185,7 @@
   color: var(--text);
 }
 .help-link svg:last-child {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .sidebar-footer {
   display: flex;
@@ -218,7 +218,7 @@
 
 /* Header */
 .main-shell {
-  margin-left: var(--sidebar-width);
+  margin-inline-start: var(--sidebar-width);
   width: calc(100% - var(--sidebar-width));
   min-width: 0;
 }
@@ -436,7 +436,7 @@
 .skip-link {
   position: fixed;
   top: -80px;
-  left: var(--space-4);
+  inset-inline-start: var(--space-4);
   z-index: 70;
   padding: var(--space-3) var(--space-4);
   border: 2px solid var(--accent);
@@ -488,13 +488,13 @@
   .mobile-close {
     position: absolute;
     top: var(--space-4);
-    right: var(--space-3);
+    inset-inline-end: var(--space-3);
   }
   .nav-item.active::before {
-    left: -16px;
+    inset-inline-start: -16px;
   }
   .main-shell {
-    margin-left: 0;
+    margin-inline-start: 0;
     width: 100%;
   }
   .topbar {

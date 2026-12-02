@@ -161,7 +161,7 @@ export function DiscoverPage({ org }: { org: string | null }) {
     <div className="candidate-page">
       <Link to="/account/jobs" className="back-link"><ArrowLeft size={15} aria-hidden="true" />{t("recruiter.jobs.back")}</Link>
       <div className="page-heading">
-        <div><h2 className="candidate-title">{job ? job.title || t("recruiter.jobs.untitled") : t("recruiter.discovery.title")}</h2></div>
+        <div><h2 className="candidate-title"><bdi>{job ? job.title || t("recruiter.jobs.untitled") : t("recruiter.discovery.title")}</bdi></h2></div>
       </div>
       <JobTabs jobId={id} />
       {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}

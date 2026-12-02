@@ -58,7 +58,7 @@ export function Criterion({ item, source, cvLabel, emptyLabel }: { item: Require
   return (
     <article className={`coverage-item ${item.status}`} aria-label={item.requirement_text}>
       <header className="coverage-item-head">
-        <h4>{item.requirement_text}</h4>
+        <h4><bdi>{item.requirement_text}</bdi></h4>
         <Badge tone="neutral">{t(`candidate.offer.classifications.${item.classification}`)}</Badge>
         <StatusPill status={item.status}>{t(`candidate.coverage.status.${item.status}`)}</StatusPill>
       </header>
@@ -143,7 +143,7 @@ export function GapsView({ gaps }: { gaps: Gap[] }) {
             return (
               <li key={gap.requirement_id} className={gap.status}>
                 <div className="gap-head">
-                  <strong>{gap.requirement_text}</strong>
+                  <strong><bdi>{gap.requirement_text}</bdi></strong>
                   <StatusPill status={gap.status}>{t(`candidate.coverage.status.${gap.status}`)}</StatusPill>
                 </div>
                 <p>{gap.kind === "add_if_true" ? t("candidate.gaps.add_if_true") : t(`candidate.gaps.interpretation.${gap.reason ?? "context"}`)}</p>
