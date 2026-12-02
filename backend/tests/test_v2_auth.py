@@ -265,3 +265,40 @@ def test_audit_log_never_contains_emails_or_passwords(v2_client, v2_env):
         rows = session.execute(text("SELECT * FROM audit_log")).all()
     assert {row.action for row in rows} >= {"account.registered", "account.email_verified", "auth.login", "auth.login_failed", "auth.logout"}
     assert "audited@example.com" not in repr(rows) and PASSWORD not in repr(rows) and "wrong password here" not in repr(rows)
+
+
+def test_every_e_mail_sent_is_logged_with_its_template_and_time_only(v2_client, v2_env):
+    """One `email.sent` audit entry per message sent: the template and the time, the recipient
+    pseudonymous; never the address, the subject or the body. Nothing sent, nothing logged."""
+    from app.auth.security import pseudonym
+
+    payload = sign_up(v2_client, "logged@example.com")  # verify_email
+    assert register(v2_client, "logged@example.com").status_code == 202  # already_registered, same answer as a new address
+    forgot = {"email": "logged@example.com"}
+    assert unsafe(v2_client, "POST", "/api/v2/auth/password/forgot", forgot).status_code == 202  # reset_password
+    assert unsafe(v2_client, "POST", "/api/v2/auth/password/forgot", forgot).status_code == 202  # Over the hourly limit: not sent.
+    assert unsafe(v2_client, "POST", "/api/v2/auth/password/forgot", {"email": "nobody@example.com"}).status_code == 202  # Unknown: not sent.
+    with db(v2_env) as session:
+        rows = session.execute(text("SELECT actor_ref, target_type, target_id, details, at FROM audit_log WHERE action = 'email.sent' ORDER BY id")).all()
+    assert [row.details for row in rows] == [{"template": "verify_email"}, {"template": "already_registered"}, {"template": "reset_password"}]
+    assert len(mailer.outbox) == len(rows) == 3
+    recipient = pseudonym(TEST_SECRET.encode(), payload["account"]["id"])
+    assert all(row.actor_ref == recipient and row.target_type is None and row.target_id is None and row.at is not None for row in rows)
+    dump = repr(rows)
+    assert "@example.com" not in dump and payload["account"]["id"] not in dump
+    for mail in mailer.outbox:
+        assert mail.subject not in dump and mail.body not in dump
+
+
+def test_a_withdrawal_is_never_dated_before_its_grant(v2_client, v2_env):
+    """The database clock can run ahead of the API process (Docker on Windows: about half a
+    second). A grant dated by the database two seconds ahead can still be withdrawn at once."""
+    sign_up(v2_client, "clock@example.com")
+    assert unsafe(v2_client, "PUT", "/api/v2/me/consents/marketing", {"granted": True}).status_code == 200
+    with db(v2_env) as session:
+        session.execute(update(Consent).where(Consent.purpose == "marketing").values(granted_at=func.now() + timedelta(seconds=2)))
+        session.commit()
+    assert unsafe(v2_client, "PUT", "/api/v2/me/consents/marketing", {"granted": False}).status_code == 200
+    with db(v2_env) as session:
+        granted, withdrawn = session.execute(select(Consent.granted_at, Consent.withdrawn_at).where(Consent.purpose == "marketing")).one()
+    assert withdrawn is not None and withdrawn >= granted
