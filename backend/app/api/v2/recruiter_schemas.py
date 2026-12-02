@@ -15,6 +15,8 @@ from app.models.job import JobAnalyzeRequest, QualificationProfile, RequirementC
 JobStatus = Literal["draft", "open", "closed"]
 Visibility = Literal["private", "public"]
 RevealReason = Literal["interview_scheduled", "reference_check", "candidate_request", "other"]
+# How a profile entered an offer: imported, applied, or added from discovery (phase 10).
+MatchSource = Literal["import", "application", "discovery"]
 ATTESTATION_VERSION = "2026-11-27"
 RANKING_NOTICE = "documentary_coverage_not_competence_decision_is_human"
 
@@ -119,7 +121,7 @@ class Counts(Schema):
 class RankingEntry(Schema):
     match_id: uuid.UUID
     alias: int
-    source: Literal["import", "application"]
+    source: MatchSource
     counts: Counts
     identity_revealed: bool
 
@@ -153,7 +155,7 @@ class MatchDetail(Schema):
     match_id: uuid.UUID
     job_id: uuid.UUID
     alias: int
-    source: Literal["import", "application"]
+    source: MatchSource
     counts: Counts
     comparisons: list[RequirementComparison]
     technical_evidence: list[TechnicalEvidence]

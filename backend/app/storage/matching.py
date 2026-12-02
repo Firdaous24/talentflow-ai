@@ -110,17 +110,19 @@ def _context(match: Match) -> str:
     return f"match|{match.id}|comparison"
 
 
-def match_request(db: Session, master: bytes, match: Match) -> JobComparisonRequest | None:
-    """The comparison input of a match: confirmed criteria and the reviewed profile's
-    qualification projection only. None while a review is missing."""
-    job = db.get(JobOffer, match.job_offer_id)
-    version = db.get(CVVersion, match.cv_version_id)
+def comparison_request(master: bytes, job: JobOffer | None, version: CVVersion | None) -> JobComparisonRequest | None:
+    """The comparison input of an offer and a CV version: confirmed criteria and the
+    reviewed profile's qualification projection only. None while a review is missing."""
     if job is None or version is None or job.criteria_confirmed_at is None or version.confirmed_at is None:
         return None
     profile = store.read_reviewed(master, version)
     if profile is None:
         return None
     return review_request(JobAnalysisResponse.model_validate(job.analysis), target_requirements(job), coverage.qualification_projection(profile))
+
+
+def match_request(db: Session, master: bytes, match: Match) -> JobComparisonRequest | None:
+    return comparison_request(master, db.get(JobOffer, match.job_offer_id), db.get(CVVersion, match.cv_version_id))
 
 
 def compute(db: Session, master: bytes, match: Match) -> bool:

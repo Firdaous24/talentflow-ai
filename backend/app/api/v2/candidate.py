@@ -41,7 +41,7 @@ from app.api.v2.schemas import (
 from app.auth.ratelimit import CV_UPLOADS_PER_ACCOUNT, JOB_ANALYSES_PER_ACCOUNT, limiter
 from app.core.config import Settings
 from app.db.models import CandidateProfile as ProfileRow
-from app.db.models import Consent, CVVersion, JobOffer, Match, Membership, Organization, User, utcnow
+from app.db.models import Consent, CVVersion, JobOffer, Match, Membership, Notification, Organization, User, utcnow
 from app.models.job import JobAnalysisResponse, JobAnalyzeRequest, JobComparisonResponse, QualificationProfile
 from app.services import coverage
 from app.services.extraction import DeterministicCandidateExtractor
@@ -420,12 +420,15 @@ def export_data(user: User = Depends(current_user), db: Session = DbDep, setting
             "reviewed_requirements": row.reviewed_requirements, "criteria_confirmed_at": iso(row.criteria_confirmed_at),
         } for row in targets],
         "applications": [{
-            "job_title": job.title, "organization": organization.name, "created_at": iso(match.created_at),
+            "job_title": job.title, "organization": organization.name, "created_at": iso(match.created_at), "source": match.source,
             "identity_revealed_at": iso(match.identity_revealed_at), "reveal_reason": match.reveal_reason,
         } for match, job, organization in db.execute(
             select(Match, JobOffer, Organization).join(JobOffer, Match.job_offer_id == JobOffer.id).join(Organization, JobOffer.organization_id == Organization.id)
             .where(Match.candidate_profile_id == profile.id).order_by(Match.created_at)
         ).all()] if profile else [],
+        "notifications": [{
+            "kind": row.kind, "created_at": iso(row.created_at), "read_at": iso(row.read_at),
+        } for row in db.scalars(select(Notification).where(Notification.user_id == user.id).order_by(Notification.created_at)).all()],
     }
     audit(db, settings, "account.exported", user.id, "user", user.id, cv_versions=len(exported_versions), job_posts=len(targets))
     db.commit()

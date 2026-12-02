@@ -6,7 +6,8 @@ fails the suite instead of shipping unprotected.
 
 - anonymous (with a valid CSRF token): 401 on everything but the public routes;
 - wrong role: 403 `forbidden_role`;
-- another organization, another candidate's resource, or an unknown identifier: 404, never 403;
+- another organization, another candidate's resource, another account's notification,
+  or an unknown identifier: 404, never 403;
 - no CSRF token: 403 `csrf_failed` on every unsafe operation, signed in or not.
 """
 
@@ -99,6 +100,17 @@ POLICY = {
     ("POST", "/api/v2/claims/inspect"): "public",
     ("POST", "/api/v2/claims/delete"): "public",
     ("POST", "/api/v2/claims/accept"): "candidate",
+    # Phase 10: recommendations, discovery and in-app notifications (":owned": one of the caller's own notifications).
+    ("GET", "/api/v2/me/recommendations"): "candidate",
+    ("GET", "/api/v2/me/recommendations/{job_id}"): "candidate",
+    ("GET", "/api/v2/orgs/{organization_id}/jobs/{job_id}/discovery"): "recruiter:resource",
+    ("GET", "/api/v2/orgs/{organization_id}/discovery/{coverage_id}"): "recruiter:resource",
+    ("POST", "/api/v2/orgs/{organization_id}/discovery/{coverage_id}/add"): "recruiter:resource",
+    ("GET", "/api/v2/me/notifications"): "authenticated",
+    ("POST", "/api/v2/me/notifications/read-all"): "authenticated",
+    ("DELETE", "/api/v2/me/notifications"): "authenticated",
+    ("POST", "/api/v2/me/notifications/{notification_id}/read"): "authenticated:owned",
+    ("DELETE", "/api/v2/me/notifications/{notification_id}"): "authenticated:owned",
 }
 BODIES = {
     ("PATCH", "/api/v2/me"): {"locale": "en"},
@@ -145,7 +157,7 @@ def operations(*kinds: str) -> list[tuple[str, str]]:
 def concrete(path: str, organization_id: object = None, owned: dict | None = None) -> str:
     owned = owned or {}
     url = path.replace("{organization_id}", str(organization_id or uuid.uuid4())).replace("{purpose}", "marketing")
-    for name in ("version_id", "target_id", "job_id", "batch_id", "profile_id", "match_id", "application_id", "stage_id", "report_id"):
+    for name in ("version_id", "target_id", "job_id", "batch_id", "profile_id", "match_id", "application_id", "stage_id", "report_id", "coverage_id", "notification_id"):
         url = url.replace("{" + name + "}", str(owned.get(name) or uuid.uuid4()))
     if path.endswith("/cv/diff"):
         version = owned.get("version_id") or uuid.uuid4()
@@ -293,7 +305,8 @@ def test_candidates_are_isolated_with_404(candidates, method, path):
 
 
 def test_recruiters_never_reach_candidate_content(candidates):
-    """No recruiter route exposes a candidate's profile, even with the visibility opt-in (design §2.3)."""
+    """No recruiter route exposes a candidate's identity, even with the visibility opt-in (design §2.3);
+    discovery (phase 10) shows qualifications only, anonymous, and only for the organization's public offers."""
     clients, owned = candidates
     assert unsafe(clients["owner"], "PUT", "/api/v2/me/consents/recruiter_visibility", {"granted": True}).status_code == 200
     with new_v2_client() as recruiter:
@@ -308,12 +321,13 @@ def test_recruiters_never_reach_candidate_content(candidates):
 
 @pytest.fixture
 def organizations(v2_env):
-    """Org A with an offer, a batch, two ranked matches (one with a ready report and a review
-    in progress) and an imported profile still to review; org B with its own offer."""
-    from conftest import make_pdf
-    from v2_helpers import fictional_cv, import_files, recruiter_job, run_worker
+    """Org A with an open, public offer, a batch, two ranked matches (one with a ready report
+    and a review in progress), an imported profile still to review and a registered candidate
+    to discover; org B with its own offer."""
+    from conftest import SYNTHETIC_CVS, make_pdf
+    from v2_helpers import fictional_cv, import_files, recruiter_job, run_worker, upload_cv
 
-    clients = {name: new_v2_client().__enter__() for name in ("a", "b")}
+    clients = {name: new_v2_client().__enter__() for name in ("a", "b", "candidate")}
     org_a, job = recruiter_job(clients["a"], "owner-a@example.com", "Org A")
     org_b, _ = recruiter_job(clients["b"], "owner-b@example.com", "Org B")
     pdfs = [make_pdf(fictional_cv(1, ["Python"])), make_pdf(fictional_cv(2, ["Docker"])), make_pdf(fictional_cv(3, ["Python", "Docker"]))]
@@ -327,9 +341,17 @@ def organizations(v2_env):
     run_worker(v2_env)
     assert unsafe(clients["a"], "POST", f"/api/v2/orgs/{org_a}/matches/{match['match_id']}/workflow").status_code == 201
     stage = clients["a"].get(f"/api/v2/orgs/{org_a}/pipeline-stages").json()[-1]
+    # Phase 10: a registered candidate who opted in, discovered for org A's public offer.
+    assert unsafe(clients["a"], "PATCH", f"/api/v2/orgs/{org_a}/jobs/{job}", {"status": "open", "visibility": "public"}).status_code == 200
+    sign_up(clients["candidate"], "discoverable@example.com", "candidate")
+    version = upload_cv(clients["candidate"], make_pdf(SYNTHETIC_CVS[0]["text"])).json()
+    unsafe(clients["candidate"], "POST", f"/api/v2/me/cv/versions/{version['id']}/confirm", {"warnings_acknowledged": True})
+    unsafe(clients["candidate"], "PUT", "/api/v2/me/consents/recruiter_visibility", {"granted": True})
+    run_worker(v2_env)
+    [group] = clients["a"].get(f"/api/v2/orgs/{org_a}/jobs/{job}/discovery").json()["groups"]
     owned = {
         "job_id": job, "batch_id": batch, "profile_id": second["profile_id"], "match_id": match["match_id"], "other_match_id": other["match_id"],
-        "stage_id": stage["id"], "report_id": report["id"],
+        "stage_id": stage["id"], "report_id": report["id"], "coverage_id": group["entries"][0]["coverage_id"],
     }
     yield clients, org_a, org_b, owned
     for client in clients.values():
@@ -350,3 +372,39 @@ def test_organization_resources_are_isolated_with_404(organizations, method, pat
         assert "Imported Person" not in response.text and "Org A" not in response.text
     if method in SAFE:
         assert call(clients["a"], method, path, org_a, owned=owned).status_code == 200
+
+
+@pytest.fixture
+def notified(v2_env):
+    """A recruiter who opted in to notifications and received one (an application to their
+    public offer), and another account."""
+    from conftest import SYNTHETIC_CVS, make_pdf
+    from v2_helpers import recruiter_job, upload_cv
+
+    clients = {name: new_v2_client().__enter__() for name in ("owner", "other", "candidate")}
+    org, job = recruiter_job(clients["owner"], "notified@example.com", "Notified Org")
+    unsafe(clients["owner"], "PUT", "/api/v2/me/consents/notifications", {"granted": True})
+    unsafe(clients["owner"], "PATCH", f"/api/v2/orgs/{org}/jobs/{job}", {"status": "open", "visibility": "public"})
+    sign_up(clients["other"], "other-notified@example.com", "recruiter")
+    unsafe(clients["other"], "PUT", "/api/v2/me/consents/notifications", {"granted": True})
+    sign_up(clients["candidate"], "applicant-notified@example.com", "candidate")
+    version = upload_cv(clients["candidate"], make_pdf(SYNTHETIC_CVS[0]["text"])).json()
+    unsafe(clients["candidate"], "POST", f"/api/v2/me/cv/versions/{version['id']}/confirm", {"warnings_acknowledged": True})
+    unsafe(clients["candidate"], "PUT", "/api/v2/me/consents/recruiter_visibility", {"granted": True})
+    assert unsafe(clients["candidate"], "POST", "/api/v2/me/applications", {"job_id": job}).status_code == 201
+    [item] = clients["owner"].get("/api/v2/me/notifications").json()["items"]
+    yield clients, {"notification_id": item["id"]}
+    for client in clients.values():
+        client.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(key for key, kind in POLICY.items() if kind == "authenticated:owned"))
+def test_notifications_are_isolated_with_404(notified, method, path):
+    """Another account never reads, marks or deletes someone's notification; existence is not revealed."""
+    clients, owned = notified
+    foreign = call(clients["other"], method, path, owned=owned)
+    unknown = call(clients["other"], method, path)
+    assert foreign.status_code == unknown.status_code == 404, foreign.text
+    assert foreign.json() == unknown.json()
+    assert clients["other"].get("/api/v2/me/notifications").json()["items"] == []
+    assert call(clients["owner"], method, path, owned=owned).status_code == 204

@@ -16,9 +16,11 @@ COPY auth-smoke.mjs ./
 COPY candidate-smoke.mjs ./
 COPY recruiter-smoke.mjs ./
 COPY pipeline-smoke.mjs ./
+COPY discovery-smoke.mjs ./
 COPY screenshots-phase6.mjs ./
 COPY screenshots-phase7.mjs ./
 COPY screenshots-phase8.mjs ./
 COPY screenshots-phase9.mjs ./
+COPY screenshots-phase10.mjs ./
 COPY native-select.mjs ./
 CMD ["node", "smoke.mjs"]

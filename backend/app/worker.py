@@ -5,13 +5,18 @@ Work queue (phase 8), polled every WORKER_POLL_SECONDS (2 s by default):
   imported profiles waiting for the recruiter's review; the encrypted PDF and its
   key are erased once handled;
 - computes pending matches with `compare_job` (new confirmations, changed criteria);
-- renders requested PDF evidence reports (phase 9), sealed with the CV version's key.
+- renders requested PDF evidence reports (phase 9), sealed with the CV version's key;
+- keeps the coverage of open, public offers by registered candidates' confirmed CVs in
+  step, then computes it (phase 10: recommendations and discovery read the same rows),
+  and announces a newly published offer, in the application only, to candidates who
+  opted in to notifications before its publication.
 The API never parses an imported file itself, so a batch of 200 never blocks it.
 
 Retention pass, every WORKER_INTERVAL_SECONDS (one hour by default), deletes:
 - imported profiles 90 days after their import (decision A2), with their CV
   versions, data keys and matches;
 - PDF evidence reports 30 days after their request (design §5.4);
+- in-app notifications 90 days after their creation;
 - expired or idle sessions (absolute 7 days, idle 12 hours);
 - e-mail tokens that expired or were used more than a day ago;
 - audit entries older than 12 months (decision A3; the append-only trigger allows nothing younger);
@@ -36,7 +41,7 @@ from sqlalchemy.orm import Session
 from app.api.v2.deps import SESSION_IDLE
 from app.db.models import AuditLog, AuthSession, CVVersion, EmailToken, utcnow
 from app.db.session import get_engine
-from app.storage import files, matching, reports
+from app.storage import discovery, files, matching, notifications, reports
 from app.storage.crypto import EncryptionNotConfigured, master_key
 
 AUDIT_RETENTION_SQL = "now() - interval '12 months'"
@@ -71,6 +76,7 @@ def run_once(session: Session, now: datetime | None = None) -> dict[str, int]:
     counts = {
         "expired_imports": matching.expire_imported(session, now),
         "expired_reports": reports.expire(session, now),
+        "notifications": notifications.expire(session, now),
         "sessions": session.execute(delete(AuthSession).where(or_(AuthSession.expires_at <= now, AuthSession.last_seen_at <= now - SESSION_IDLE)).execution_options(synchronize_session=False)).rowcount,
         "email_tokens": session.execute(delete(EmailToken).where(or_(EmailToken.expires_at <= now, EmailToken.used_at <= now - USED_TOKEN_GRACE)).execution_options(synchronize_session=False)).rowcount,
         # The database clock and interval, exactly as the append-only trigger checks them.
@@ -81,16 +87,18 @@ def run_once(session: Session, now: datetime | None = None) -> dict[str, int]:
     return counts
 
 
-def drain(session: Session, master: bytes, max_files: int = 20, max_matches: int = 200, max_reports: int = 10) -> dict[str, int]:
-    """One queue round: parse up to `max_files` imported files, compute pending matches, then render reports."""
+def drain(session: Session, master: bytes, max_files: int = 20, max_matches: int = 200, max_reports: int = 10, max_coverages: int = 200) -> dict[str, int]:
+    """One queue round: parse up to `max_files` imported files, compute pending matches,
+    sync and compute public-offer coverages, then render reports."""
     parsed = 0
     while parsed < max_files and matching.process_next(session, master):
         parsed += 1
     computed = matching.compute_pending(session, master, limit=max_matches)
+    coverages = discovery.sync(session) + discovery.compute_pending(session, master, limit=max_coverages)
     rendered = 0
     while rendered < max_reports and reports.render_next(session, master):
         rendered += 1
-    return {"files": parsed, "matches": computed, "reports": rendered}
+    return {"files": parsed, "matches": computed, "coverages": coverages, "reports": rendered}
 
 
 def main() -> None:
@@ -111,7 +119,7 @@ def main() -> None:
                 try:
                     done = drain(session, master_key())
                 except EncryptionNotConfigured:
-                    done = {"files": 0, "matches": 0, "reports": 0}
+                    done = {"files": 0, "matches": 0, "coverages": 0, "reports": 0}
                 if any(done.values()):
                     logger.info("queue: %s", done)
         except Exception:

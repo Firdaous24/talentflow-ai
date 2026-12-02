@@ -101,7 +101,7 @@ def run_worker(database_url: str) -> dict[str, int]:
     from app.worker import drain
 
     engine = create_engine(database_url)
-    total = {"files": 0, "matches": 0, "reports": 0}
+    total = {"files": 0, "matches": 0, "coverages": 0, "reports": 0}
     try:
         with Session(engine) as session:
             while True:
@@ -111,3 +111,51 @@ def run_worker(database_url: str) -> dict[str, int]:
                     return total
     finally:
         engine.dispose()
+
+
+# --- Phase 10: registered candidates, public offers -----------------------------
+
+
+def registered_cv(number: int, skills: list[str]) -> str:
+    """A registered candidate's fictional CV; identity, contact, place and dates must never reach a recruiter."""
+    return (
+        f"Name: Registered Person {number}\nEmail: registered{number}@example.com\nPhone: +212 611 000 {number:03d}\n"
+        f"Technical Skills\n{', '.join(skills)}\nEducation\nDegree: BSc\nInstitution: Fictional College {number}\n"
+        "Field of study: Computer Science\nStart date: 2019\nEnd date: 2022\nLanguages\nEnglish: Fluent"
+    )
+
+
+def consent(client: TestClient, purpose: str, granted: bool = True) -> None:
+    response = unsafe(client, "PUT", f"/api/v2/me/consents/{purpose}", {"granted": granted})
+    assert response.status_code == 200, response.text
+
+
+def registered_candidate(client: TestClient, number: int, skills: list[str], visible: bool = True, notify: bool = False, confirm: bool = True) -> dict:
+    """Sign up, upload a fictional CV, confirm it, then the chosen consents. Returns the version."""
+    from conftest import make_pdf
+
+    sign_up(client, f"registered{number}@example.com", "candidate")
+    version = upload_cv(client, make_pdf(registered_cv(number, skills))).json()
+    if confirm:
+        confirmed = unsafe(client, "POST", f"/api/v2/me/cv/versions/{version['id']}/confirm", {"warnings_acknowledged": True})
+        assert confirmed.status_code == 200, confirmed.text
+    if visible:
+        consent(client, "recruiter_visibility")
+    if notify:
+        consent(client, "notifications")
+    return version
+
+
+def publish(client: TestClient, org: str, job: str, public: bool = True) -> None:
+    response = unsafe(client, "PATCH", f"/api/v2/orgs/{org}/jobs/{job}", {"status": "open", "visibility": "public" if public else "private"})
+    assert response.status_code == 200, response.text
+
+
+def open_offer(client: TestClient, org: str, text: str, public: bool = True) -> str:
+    """Another offer of the organization: analyzed, criteria confirmed, then opened (and published)."""
+    job = unsafe(client, "POST", f"/api/v2/orgs/{org}/jobs", {"text": text})
+    assert job.status_code == 201, job.text
+    job_id = job.json()["id"]
+    assert unsafe(client, "POST", f"/api/v2/orgs/{org}/jobs/{job_id}/confirm").status_code == 200
+    publish(client, org, job_id, public)
+    return job_id

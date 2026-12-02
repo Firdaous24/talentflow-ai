@@ -64,6 +64,46 @@ def test_existing_organizations_and_matches_enter_the_default_pipeline(engine):
             connection.execute(text("TRUNCATE organizations CASCADE"))
 
 
+def test_public_offers_get_a_publication_date_and_downgrade_removes_phase_10_rows(engine):
+    """Revision 0005 dates offers already open and public; going back to 0004 removes what the
+    older schema cannot hold (discovery matches, notification consents), then refuses them."""
+    config = alembic_config()
+    command.downgrade(config, "0004")
+    try:
+        with engine.begin() as connection:
+            org = connection.scalar(text("INSERT INTO organizations (id, name) VALUES (gen_random_uuid(), 'Legacy Org') RETURNING id"))
+            for visibility in ("public", "private"):
+                connection.execute(
+                    text("INSERT INTO job_offers (id, organization_id, source_text, analysis, status, visibility, updated_at) VALUES (gen_random_uuid(), :org, 'Fictional post', '{}', 'open', :visibility, now() - interval '2 days')"),
+                    {"org": org, "visibility": visibility},
+                )
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            dated = connection.execute(text("SELECT visibility, published_at = updated_at, published_at IS NULL FROM job_offers ORDER BY visibility")).all()
+            assert [tuple(row) for row in dated] == [("private", None, True), ("public", True, False)]
+            user = connection.scalar(text("INSERT INTO users (id, email, password_hash, role) VALUES (gen_random_uuid(), 'legacy@example.com', 'x', 'candidate') RETURNING id"))
+            connection.execute(text("INSERT INTO consents (id, user_id, purpose, policy_version) VALUES (gen_random_uuid(), :user, 'notifications', 'v'), (gen_random_uuid(), :user, 'processing', 'v')"), {"user": user})
+            profile = connection.scalar(text("INSERT INTO candidate_profiles (id, user_id, origin) VALUES (gen_random_uuid(), :user, 'self') RETURNING id"), {"user": user})
+            version = connection.scalar(text("INSERT INTO cv_versions (id, candidate_profile_id, number, page_count, extracted_text_enc, parsed_enc) VALUES (gen_random_uuid(), :profile, 1, 1, '\\x00', '\\x00') RETURNING id"), {"profile": profile})
+            stage = connection.scalar(text("INSERT INTO pipeline_stages (id, organization_id, key, position) VALUES (gen_random_uuid(), :org, 'new', 1) RETURNING id"), {"org": org})
+            job = connection.scalar(text("SELECT id FROM job_offers WHERE visibility = 'public'"))
+            connection.execute(
+                text("INSERT INTO matches (id, organization_id, job_offer_id, candidate_profile_id, cv_version_id, source, alias_number, status, pipeline_stage_id) VALUES (gen_random_uuid(), :org, :job, :profile, :version, 'discovery', 1, 'pending', :stage)"),
+                {"org": org, "job": job, "profile": profile, "version": version, "stage": stage},
+            )
+        command.downgrade(config, "0004")
+        with engine.connect() as connection:
+            assert connection.scalar(text("SELECT count(*) FROM matches")) == 0
+            assert connection.scalars(text("SELECT purpose FROM consents")).all() == ["processing"]
+        assert not {"offer_coverages", "discovery_opt_outs", "notifications"} & tables(engine)
+        with pytest.raises(IntegrityError), engine.begin() as connection:
+            connection.execute(text("INSERT INTO consents (id, user_id, purpose, policy_version) VALUES (gen_random_uuid(), :user, 'notifications', 'v')"), {"user": user})
+    finally:
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE organizations, users CASCADE"))
+
+
 def test_models_and_migrations_do_not_drift(engine):
     with engine.connect() as connection:
         context = MigrationContext.configure(connection, opts={"compare_type": True})

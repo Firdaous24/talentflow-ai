@@ -10,13 +10,30 @@ export type Locale = "fr" | "en";
 export interface OrganizationSummary { id: string; name: string; org_role: "owner" | "member" }
 export interface Account { id: string; email: string; role: Role; locale: Locale; email_verified: boolean; created_at: string; organizations: OrganizationSummary[] }
 export interface Organization extends OrganizationSummary { created_at: string; member_count: number }
-export type ConsentPurpose = "processing" | "recruiter_visibility" | "model_assistance" | "marketing";
+export type ConsentPurpose = "processing" | "recruiter_visibility" | "model_assistance" | "marketing" | "notifications";
 export interface ConsentState { purpose: ConsentPurpose; granted: boolean; policy_version: string | null; granted_at: string | null }
 export interface Consents { current_policy_version: string; consents: ConsentState[]; history: { purpose: ConsentPurpose; policy_version: string; granted_at: string; withdrawn_at: string | null }[] }
 export type CVStatus = "to_review" | "reviewed" | "confirmed";
 export type NextStep = "upload_cv" | "review_cv" | "add_target" | "review_criteria" | "view_coverage";
 export interface CVVersionSummary { id: string; number: number; created_at: string; page_count: number; status: CVStatus; reviewed_at: string | null; confirmed_at: string | null; has_original: boolean; current: boolean }
 export interface CandidateOverview { cv_versions: number; current_version: CVVersionSummary | null; targets: number; confirmed_targets: number; recruiter_visibility: boolean; original_storage_available: boolean; next_step: NextStep }
+/** In-app notifications (phase 10): created only under the `notifications` consent, never e-mailed. */
+export type NotificationKind = "offer_published" | "profile_added" | "application_received";
+export interface NotificationCounts { required_documented: number; required_total: number; preferred_documented: number; preferred_total: number; needs_review: number }
+export interface NotificationItem {
+  id: string;
+  kind: NotificationKind;
+  created_at: string;
+  read_at: string | null;
+  job_id: string | null;
+  job_title: string | null;
+  organization: string | null;
+  still_public: boolean;
+  match_id: string | null;
+  alias: number | null;
+  counts: NotificationCounts | null;
+}
+export interface Notifications { enabled: boolean; unread: number; items: NotificationItem[] }
 export interface RegisterInput { email: string; password: string; role: "candidate" | "recruiter"; locale: Locale; accept_terms: true; marketing: boolean }
 
 export class AuthApiError extends Error {
@@ -119,4 +136,9 @@ export const authApi = {
   organizations: () => call<Organization[]>("GET", "/api/v2/orgs"),
   createOrganization: (name: string) => call<Organization>("POST", "/api/v2/orgs", { name }),
   candidateOverview: () => call<CandidateOverview>("GET", "/api/v2/candidate/overview"),
+  notifications: () => call<Notifications>("GET", "/api/v2/me/notifications"),
+  readNotification: (id: string) => call<null>("POST", `/api/v2/me/notifications/${id}/read`),
+  readAllNotifications: () => call<null>("POST", "/api/v2/me/notifications/read-all"),
+  deleteNotification: (id: string) => call<null>("DELETE", `/api/v2/me/notifications/${id}`),
+  deleteAllNotifications: () => call<null>("DELETE", "/api/v2/me/notifications"),
 };

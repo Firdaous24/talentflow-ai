@@ -91,6 +91,10 @@ def update_consent(body: ConsentUpdate, purpose: EditablePurpose = Path(), user:
         raise api_error(409, "consent_required", "Processing is required for the account. Delete the account to withdraw it.")
     current = db.scalar(select(Consent).where(Consent.user_id == user.id, Consent.purpose == purpose, Consent.withdrawn_at.is_(None)).with_for_update())
     now = utcnow()
+    if current is not None:
+        # A grant made at sign-up carries the database's clock (server default), which can run
+        # slightly ahead of this process: a withdrawal is never dated before its grant.
+        now = max(now, current.granted_at)
     if body.granted and (current is None or current.policy_version != PRIVACY_POLICY_VERSION):
         if current is not None:
             current.withdrawn_at = now
