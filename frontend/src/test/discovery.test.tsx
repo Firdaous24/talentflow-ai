@@ -25,12 +25,13 @@ const span = (quote: string) => {
 };
 const counts = (required: number, requiredTotal: number, preferred: number, preferredTotal: number, review: number) => ({ required_documented: required, required_total: requiredTotal, preferred_documented: preferred, preferred_total: preferredTotal, needs_review: review });
 const entry = (id: string, title: string, value: ReturnType<typeof counts>, application: string | null = null) => ({ job_id: id, title, organization: "Hiring Org", published_at: "2026-12-01T10:00:00Z", counts: value, application });
+// The API orders by what each offer leaves uncovered: 1/1 required (nothing uncovered) before 2/3.
 const recommendations = {
-  notice: "documentary_coverage_not_an_evaluation", sort_key: "required_documented_desc,preferred_documented_desc,needs_review_asc",
+  notice: "documentary_coverage_not_an_evaluation", sort_key: "required_missing_asc,preferred_missing_asc,needs_review_asc",
   cv_status: "confirmed", cv_version: { id: "v-1", number: 1 }, newer_version_to_confirm: false, public_offers: 3, pending: 0,
   groups: [
-    { required_documented: 2, preferred_documented: 1, needs_review: 1, tie_order: "publication_not_meaningful", entries: [entry("j-1", "Backend Developer", counts(2, 3, 1, 2, 1)), entry("j-2", "Backend Engineer", counts(2, 3, 1, 2, 1), "discovery")] },
-    { required_documented: 1, preferred_documented: 0, needs_review: 0, tie_order: "publication_not_meaningful", entries: [entry("j-3", "Platform Engineer", counts(1, 1, 0, 1, 0))] },
+    { required_missing: 0, preferred_missing: 1, needs_review: 0, tie_order: "publication_not_meaningful", entries: [entry("j-3", "Platform Engineer", counts(1, 1, 0, 1, 0))] },
+    { required_missing: 1, preferred_missing: 1, needs_review: 1, tie_order: "publication_not_meaningful", entries: [entry("j-1", "Backend Developer", counts(2, 3, 1, 2, 1)), entry("j-2", "Backend Engineer", counts(2, 3, 1, 2, 1), "discovery")] },
   ],
 };
 const statuses: Record<string, [string, string]> = { Python: ["required", "documented"], Docker: ["required", "documented"], "Fluent English": ["required", "needs_review"], Kubernetes: ["preferred", "not_documented"], FastAPI: ["preferred", "documented"] };
@@ -97,13 +98,15 @@ describe("Candidate recommendations (phase 10)", () => {
     renderAt("/account/recommendations");
     const list = await screen.findByRole("list", { name: "Offres recommandées" });
     const rows = within(list).getAllByRole("listitem").filter((item) => item.classList.contains("recommendation-row"));
-    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Backend Developer", "Backend Engineer", "Platform Engineer"]);
-    expect(within(list).getByText("Même couverture · ordre de publication, non significatif")).toBeInTheDocument();
-    expect(within(rows[0]).getByRole("group", { name: "Décompte · Backend Developer" })).toHaveTextContent("2/3 requis · 1/2 souhaités · 1 à interpréter");
-    expect(within(rows[0]).getByRole("link", { name: "Voir les preuves de « Backend Developer » : 2/3 requis" })).toHaveAttribute("href", "/account/recommendations/j-1?filter=required");
-    expect(within(rows[1]).getByText("Ajouté·e par l'organisation")).toBeInTheDocument();
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Platform Engineer", "Backend Developer", "Backend Engineer"]);
+    expect(within(list).getByText("Mêmes critères non couverts · ordre de publication, non significatif")).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("group", { name: "Décompte · Platform Engineer" })).toHaveTextContent("1/1 requis · 0/1 souhaités · 0 à interpréter");
+    expect(within(rows[1]).getByRole("group", { name: "Décompte · Backend Developer" })).toHaveTextContent("2/3 requis · 1/2 souhaités · 1 à interpréter");
+    expect(within(rows[1]).getByRole("link", { name: "Voir les preuves de « Backend Developer » : 2/3 requis" })).toHaveAttribute("href", "/account/recommendations/j-1?filter=required");
+    expect(within(rows[2]).getByText("Ajouté·e par l'organisation")).toBeInTheDocument();
     const notice = screen.getAllByRole("note").find((note) => note.textContent?.includes("pas une évaluation")) as HTMLElement;
     expect(notice).toHaveTextContent("aucun score ni pourcentage");
+    expect(notice).toHaveTextContent("pour ne pas favoriser les offres longues");
     const section = screen.getByRole("region", { name: "Offres publiques recommandées" });
     expect(section.textContent).not.toMatch(/\d+\s?%|score :|match à/i);
     expect(section.querySelectorAll("progress, meter").length).toBe(0);

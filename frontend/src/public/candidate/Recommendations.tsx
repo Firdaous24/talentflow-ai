@@ -14,8 +14,8 @@ import { formatDate, useCandidateError } from "./shared";
 import type { Failure } from "./shared";
 
 /**
- * Recommendations: every open, public job post, ordered by the documentary coverage of
- * the confirmed CV with the ranking's own key (the API decides the order; nothing here
+ * Recommendations: every open, public job post with the documentary coverage of the
+ * confirmed CV, ordered by what each leaves uncovered (decided by the API; nothing here
  * reorders it). Each count is a link to its evidence. No score, percentage or "match".
  */
 const FILTERS: CoverageFilter[] = ["required", "preferred", "needs_review"];
@@ -118,7 +118,7 @@ export function RecommendationsPage() {
             ) : (
               <ol className="recommendation-groups" aria-label={t("candidate.recommendations.list")}>
                 {data.groups.map((group) => (
-                  <li key={`${group.required_documented}-${group.preferred_documented}-${group.needs_review}`} className={`recommendation-group${group.entries.length > 1 ? " tied" : ""}`}>
+                  <li key={`${group.required_missing}-${group.preferred_missing}-${group.needs_review}`} className={`recommendation-group${group.entries.length > 1 ? " tied" : ""}`}>
                     {group.entries.length > 1 && <p className="recommendation-tie">{t("candidate.recommendations.group")}</p>}
                     <ul>{group.entries.map((entry) => <Entry key={entry.job_id} entry={entry} />)}</ul>
                   </li>
