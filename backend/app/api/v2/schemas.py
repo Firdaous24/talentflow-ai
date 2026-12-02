@@ -29,7 +29,8 @@ Email = Annotated[str, BeforeValidator(_strip), Field(min_length=3, max_length=2
 # No composition rules (NIST SP 800-63B): a length floor and a ceiling that bounds argon2 work.
 Password = Annotated[str, Field(min_length=12, max_length=128)]
 Token = Annotated[str, Field(min_length=20, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")]
-Locale = Literal["fr", "en"]
+Locale = Literal["fr", "en", "ar"]
+ReportLocale = Literal["fr", "en"]
 SelfServiceRole = Literal["candidate", "recruiter"]
 EditablePurpose = Literal["processing", "recruiter_visibility", "model_assistance", "marketing", "notifications"]
 
@@ -92,6 +93,14 @@ class OrganizationSummary(Schema):
     org_role: Literal["owner", "member"]
 
 
+class MfaState(Schema):
+    """Second factor (phase 11): mandatory for recruiters before any data route."""
+
+    required: bool
+    enabled: bool
+    verified: bool
+
+
 class Account(Schema):
     id: uuid.UUID
     email: str
@@ -100,11 +109,29 @@ class Account(Schema):
     email_verified: bool
     created_at: datetime
     organizations: list[OrganizationSummary]
+    mfa: MfaState
 
 
 class LoginResponse(Schema):
     account: Account
     csrf_token: str
+
+
+class MfaSetup(Schema):
+    """A new TOTP secret, shown once, to add to an authenticator application."""
+
+    secret: str
+    otpauth_uri: str
+
+
+class MfaCode(Schema):
+    code: Annotated[str, Field(min_length=6, max_length=20)]
+
+
+class MfaEnabled(LoginResponse):
+    """The second factor is on; the session was rotated. Recovery codes are shown only now."""
+
+    recovery_codes: list[str]
 
 
 class ConsentState(Schema):

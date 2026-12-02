@@ -434,6 +434,3 @@ def export_data(user: User = Depends(current_user), db: Session = DbDep, setting
     db.commit()
     return JSONResponse(payload, headers={"Content-Disposition": 'attachment; filename="talentflow-export.json"'})
 
-
-def stored_original_refs(db: Session, user: User) -> list[str]:
-    return [ref for ref in db.scalars(select(CVVersion.original_file_ref).join(ProfileRow).where(ProfileRow.user_id == user.id, CVVersion.original_file_ref.is_not(None))).all() if ref]

@@ -32,6 +32,7 @@ from app.api.v2.schemas import (
     EmailRequest,
     LoginRequest,
     LoginResponse,
+    MfaState,
     OrganizationSummary,
     RegisterRequest,
     ResetPasswordRequest,
@@ -70,10 +71,11 @@ def enforce(scope: str, subject: str, rules: tuple[Rule, ...]) -> None:
         raise api_error(429, "too_many_attempts", "Too many attempts. Try again later.", headers={"Retry-After": str(wait)})
 
 
-def account_payload(user: User) -> Account:
+def account_payload(user: User, auth_session: AuthSession | None = None) -> Account:
     return Account(
         id=user.id, email=user.email, role=user.role, locale=user.locale, email_verified=user.email_verified_at is not None, created_at=user.created_at,
         organizations=[OrganizationSummary(id=item.organization.id, name=item.organization.name, org_role=item.org_role) for item in sorted(user.memberships, key=lambda item: item.created_at)],
+        mfa=MfaState(required=user.role == "recruiter", enabled=user.mfa_enabled_at is not None, verified=auth_session is not None and auth_session.mfa_verified_at is not None),
     )
 
 
@@ -200,13 +202,14 @@ def login(body: LoginRequest, request: Request, db: Session = DbDep, settings: S
         db.execute(delete(AuthSession).where(AuthSession.token_hash == hash_token(previous)))
     token, digest = new_token()
     now = utcnow()
-    db.add(AuthSession(user_id=user.id, token_hash=digest, last_seen_at=now, expires_at=now + SESSION_ABSOLUTE))
+    auth_session = AuthSession(user_id=user.id, token_hash=digest, last_seen_at=now, expires_at=now + SESSION_ABSOLUTE)
+    db.add(auth_session)
     user.last_active_at = now
     audit(db, settings, "auth.login", user.id, "user", user.id)
     db.commit()
     db.refresh(user)
     seed = request.cookies.get(settings.csrf_cookie, "")
-    payload = LoginResponse(account=account_payload(user), csrf_token=csrf_token(settings.secret_key, seed, token))
+    payload = LoginResponse(account=account_payload(user, auth_session), csrf_token=csrf_token(settings.secret_key, seed, token))
     response = JSONResponse(payload.model_dump(mode="json"))
     set_cookie(response, settings, settings.session_cookie, token, int(SESSION_ABSOLUTE.total_seconds()), "lax")
     return response
@@ -224,7 +227,7 @@ def logout(auth_session: AuthSession = Depends(current_session), db: Session = D
 
 @router.get("/me", response_model=Account, summary="Get the signed-in account")
 def me(auth_session: AuthSession = Depends(current_session)) -> Account:
-    return account_payload(auth_session.user)
+    return account_payload(auth_session.user, auth_session)
 
 
 @router.post("/password/forgot", status_code=202, response_model=Accepted, summary="Send a password reset e-mail")
