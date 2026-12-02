@@ -1,6 +1,7 @@
 """Second factor for recruiters (phase 11, decision D11): enrollment, confirmation per session,
 replay refusal, single-use recovery codes, rate limit, rotation and audit without secrets."""
 
+import base64
 import re
 
 import pytest
@@ -13,7 +14,7 @@ from app.auth import mfa
 from app.db.models import MfaRecoveryCode, User
 
 # RFC 6238, appendix B (SHA-1 seed "12345678901234567890"), last six digits of each value.
-RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+RFC_SECRET = base64.b32encode(b"12345678901234567890").decode("ascii")
 RFC_VECTORS = [(59, "287082"), (1111111109, "081804"), (1111111111, "050471"), (1234567890, "005924"), (2000000000, "279037"), (20000000000, "353130")]
 
 
