@@ -52,9 +52,10 @@ export interface Gap {
   reason: "duration_or_level" | "equivalence" | "language_level" | "context" | null;
 }
 
-/** Phase 10: open, public offers ordered by the documentary coverage of the confirmed CV. Counts only, never a percentage. */
+/** Phase 10: open, public offers with the documentary coverage of the confirmed CV, ordered by what each leaves uncovered. Counts only, never a percentage. */
 export interface RecommendationEntry { job_id: string; title: string | null; organization: string; published_at: string | null; counts: Counts; application: MatchSource | null }
-export interface RecommendationGroup { required_documented: number; preferred_documented: number; needs_review: number; tie_order: "publication_not_meaningful"; entries: RecommendationEntry[] }
+/** Offers that leave the same criteria uncovered (required, preferred) with the same number to interpret. */
+export interface RecommendationGroup { required_missing: number; preferred_missing: number; needs_review: number; tie_order: "publication_not_meaningful"; entries: RecommendationEntry[] }
 export interface Recommendations {
   notice: "documentary_coverage_not_an_evaluation";
   sort_key: string;
