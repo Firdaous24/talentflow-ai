@@ -1,0 +1,5 @@
+# Known gitleaks findings that are not secrets (phase 11). One fingerprint per line:
+# commit:path:rule:line. Review every addition: a real secret is rotated, never ignored.
+
+# Fictional, test-only data key of the pytest fixtures (never used outside the test suite).
+84dd4e66f868156cdaeb2700711ebf1e56634f98:backend/tests/conftest.py:generic-api-key:49

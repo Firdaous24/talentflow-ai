@@ -85,6 +85,35 @@ jobs:
       - run: npx vitest run
       - run: npm run build
 
+  security:
+    # Phase 11 (design §6): known vulnerabilities in the locked dependencies and secrets in the
+    # whole Git history. Findings are redacted; known false positives live in .gitleaksignore.
+    name: Security (pip-audit + npm audit + gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: pip-audit (backend lock)
+        run: |
+          python -m pip install pip-audit==2.9.0
+          pip-audit --requirement backend/requirements.lock --no-deps --disable-pip --strict --progress-spinner off
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: npm audit (production and development dependencies)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: gitleaks (whole history, redacted)
+        run: >-
+          docker run --rm -v "$PWD:/repo"
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
+          zricethezav/gitleaks:v8.24.0@sha256:2bcceac45179b3a91bff11a824d0fb952585b429e54fc928728b1d4d5c3e5176
+          git /repo --redact --no-banner --gitleaks-ignore-path /repo/.gitleaksignore
+
   compose:
     name: Compose configuration
     runs-on: ubuntu-latest
