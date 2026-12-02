@@ -98,11 +98,15 @@ def mail_allowed(email: str) -> bool:
     return True
 
 
-def send_mail(settings: Settings, to: str, template: str, locale: str, url: str) -> None:
+def send_mail(db: Session, settings: Settings, user: User, template: str, locale: str, url: str) -> None:
+    """Send one transactional e-mail (Mailpit in Compose), then log it: an `email.sent` audit
+    entry with the template and the time only. Its `actor_ref` is the pseudonymous recipient;
+    the address and the content are never stored."""
     try:
-        mailer.send(settings, to, template, locale, url)
+        mailer.send(settings, user.email, template, locale, url)
     except OSError as error:
         raise api_error(503, "email_unavailable", "E-mail delivery is unavailable. Try again later.") from error
+    audit(db, settings, "email.sent", user.id, template=template)
 
 
 def consume_token(db: Session, token: str, purpose: str) -> EmailToken:
@@ -143,11 +147,12 @@ def register(body: RegisterRequest, request: Request, db: Session = DbDep, setti
             token = issue_email_token(db, user, "verify_email", VERIFY_TTL)
             audit(db, settings, "account.registered", user.id, "user", user.id, role=body.role, policy_version=PRIVACY_POLICY_VERSION)
             mail_allowed(body.email)
-            send_mail(settings, body.email, "verify_email", body.locale, link(settings, "/verify-email", token))
+            send_mail(db, settings, user, "verify_email", body.locale, link(settings, "/verify-email", token))
             db.commit()
             return Accepted(message=REGISTER_MESSAGE)
     if existing is not None and mail_allowed(body.email):
-        send_mail(settings, existing.email, "already_registered", existing.locale, f"{settings.app_base_url}/login")
+        send_mail(db, settings, existing, "already_registered", existing.locale, f"{settings.app_base_url}/login")
+        db.commit()
     return Accepted(message=REGISTER_MESSAGE)
 
 
@@ -167,7 +172,7 @@ def resend_verification(body: EmailRequest, db: Session = DbDep, settings: Setti
     user = db.scalar(select(User).where(User.email == body.email))
     if user is not None and user.email_verified_at is None and mail_allowed(body.email):
         token = issue_email_token(db, user, "verify_email", VERIFY_TTL)
-        send_mail(settings, user.email, "verify_email", user.locale, link(settings, "/verify-email", token))
+        send_mail(db, settings, user, "verify_email", user.locale, link(settings, "/verify-email", token))
         db.commit()
     return Accepted(message=RESEND_MESSAGE)
 
@@ -227,7 +232,7 @@ def forgot_password(body: EmailRequest, db: Session = DbDep, settings: Settings 
     user = db.scalar(select(User).where(User.email == body.email))
     if user is not None and mail_allowed(body.email):
         token = issue_email_token(db, user, "reset_password", RESET_TTL)
-        send_mail(settings, user.email, "reset_password", user.locale, link(settings, "/reset-password", token))
+        send_mail(db, settings, user, "reset_password", user.locale, link(settings, "/reset-password", token))
         db.commit()
     return Accepted(message=FORGOT_MESSAGE)
 

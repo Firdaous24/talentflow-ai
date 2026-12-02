@@ -3,6 +3,9 @@
 - A candidate applies to an organization's open, public offer with their current
   confirmed CV. The organization sees the application only while the candidate's
   `recruiter_visibility` consent is active (the rule lives in storage.matching).
+- Applying notifies the organization's members in the application, only those who opted
+  in to notifications (phase 10). Withdrawing an application, or a discovery addition,
+  also takes the candidate out of that offer's discovery, until they apply again.
 - The holder of a claim link (single use, only its hash is stored, valid until the
   profile's 90-day expiry) can delete the imported profile at once, without an
   account, or claim it into their candidate account.
@@ -16,12 +19,13 @@ from sqlalchemy.orm import Session
 
 from app.api.v2.candidate import latest_version, own_profile
 from app.api.v2.deps import DbDep, SettingsDep, api_error, audit, require_role
+from app.api.v2.recruiter_schemas import MatchSource
 from app.api.v2.schemas import Schema, TokenRequest
 from app.auth.security import hash_token
 from app.core.config import Settings
 from app.db.models import CandidateProfile as ProfileRow
 from app.db.models import Consent, CVVersion, ImportBatch, ImportItem, JobOffer, Match, Organization, User, utcnow
-from app.storage import matching
+from app.storage import discovery, matching, notifications
 
 router = APIRouter(tags=["Applications"])
 Candidate = Depends(require_role("candidate"))
@@ -46,6 +50,8 @@ class Application(Schema):
     organization: str
     created_at: str
     visible_to_recruiters: bool
+    # How the profile entered the offer: applied, added by the organization from discovery, or a claimed import.
+    source: MatchSource
 
 
 class ClaimInfo(Schema):
@@ -72,7 +78,7 @@ def public_jobs(user: User = Candidate, db: Session = DbDep) -> list[PublicJob]:
 
 def application_out(db: Session, match: Match, visible: bool) -> Application:
     job = db.get(JobOffer, match.job_offer_id)
-    return Application(id=match.id, job_id=job.id, job_title=job.title, organization=db.get(Organization, job.organization_id).name, created_at=match.created_at.isoformat(), visible_to_recruiters=visible)
+    return Application(id=match.id, job_id=job.id, job_title=job.title, organization=db.get(Organization, job.organization_id).name, created_at=match.created_at.isoformat(), visible_to_recruiters=visible, source=match.source)
 
 
 @router.post("/me/applications", status_code=201, response_model=Application, summary="Apply to a public offer with my confirmed CV")
@@ -90,6 +96,8 @@ def apply(body: ApplicationCreate, user: User = Candidate, db: Session = DbDep, 
     if db.scalar(select(Match.id).where(Match.job_offer_id == job.id, Match.candidate_profile_id == profile.id)) is not None:
         raise api_error(409, "already_applied", "You already applied to this offer.")
     match = matching.add_match(db, job, profile, version, "application")
+    discovery.opt_back_in(db, profile.id, job.id)
+    notifications.notify_members(db, job.organization_id, "application_received", f"application_received:{match.id}", job.id, match.id)
     audit(db, settings, "application.created", user.id, "match", match.id)
     db.commit()
     return application_out(db, match, True)
@@ -111,7 +119,9 @@ def withdraw(application_id: uuid.UUID, user: User = Candidate, db: Session = Db
     match = db.scalar(select(Match).where(Match.id == application_id, Match.candidate_profile_id == profile.id)) if profile else None
     if match is None:
         raise api_error(404, "not_found", "Application not found.")
-    audit(db, settings, "application.withdrawn", user.id, "match", match.id)
+    audit(db, settings, "application.withdrawn", user.id, "match", match.id, source=match.source)
+    # The organization's discovery will not propose this offer's pipeline to the candidate again.
+    discovery.opt_out(db, profile.id, match.job_offer_id)
     db.delete(match)
     db.commit()
     return Response(status_code=204)

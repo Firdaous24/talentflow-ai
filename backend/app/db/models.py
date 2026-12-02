@@ -1,5 +1,6 @@
 """Relational model: accounts, sessions, consents, audit and minimal organizations
-(phase 6), then the candidate space (phase 7): CV versions and private job targets.
+(phase 6), the candidate space (phase 7): CV versions and private job targets, the
+recruiter space (phases 8 and 9), then discovery and in-app notifications (phase 10).
 
 Personal data is deleted for real (no soft delete). CV content is stored
 encrypted only (`*_enc` columns, see app/storage/crypto.py), each version with
@@ -36,20 +37,24 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 ROLES = ("candidate", "recruiter", "admin")
 SELF_SERVICE_ROLES = ("candidate", "recruiter")
 LOCALES = ("fr", "en")
-CONSENT_PURPOSES = ("processing", "recruiter_visibility", "model_assistance", "marketing")
+# Phase 10 adds `notifications`: the explicit, revocable opt-in to in-app notifications.
+CONSENT_PURPOSES = ("processing", "recruiter_visibility", "model_assistance", "marketing", "notifications")
 TOKEN_PURPOSES = ("verify_email", "reset_password")
 ORG_ROLES = ("owner", "member")
 JOB_VISIBILITIES = ("private", "public")
 JOB_STATUSES = ("draft", "open", "closed")
 PROFILE_ORIGINS = ("self", "imported")
 IMPORT_ITEM_STATUSES = ("queued", "parsing", "parsed", "failed", "duplicate")
-MATCH_SOURCES = ("import", "application")
+MATCH_SOURCES = ("import", "application", "discovery")
 MATCH_STATUSES = ("pending", "current")
 REVEAL_REASONS = ("interview_scheduled", "reference_check", "candidate_request", "other")
 # Phase 9: default pipeline stages (labels are translated by the interface until renamed).
 DEFAULT_STAGE_KEYS = ("new", "shortlisted", "interview", "decision")
 REPORT_STATUSES = ("queued", "rendering", "ready", "failed")
 WORKFLOW_STATUSES = ("waiting_for_review", "completed", "blocked", "failed", "cancelled", "stale")
+# Phase 10: shared coverage of public offers, and in-app notifications.
+COVERAGE_STATUSES = ("pending", "current")
+NOTIFICATION_KINDS = ("offer_published", "profile_added", "application_received")
 
 NAMING = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
@@ -286,6 +291,8 @@ class JobOffer(Timestamped, Base):
     reviewed_requirements: Mapped[list | None] = mapped_column(JSONB)
     criteria_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 10: when the offer last became open and public (cleared when it stops being public).
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=utcnow)
 
 
@@ -483,3 +490,75 @@ class WorkflowRun(Base):
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow, onupdate=utcnow)
+
+
+class OfferCoverage(Base):
+    """Documentary coverage of one open, public offer by one registered candidate's
+    latest confirmed CV version (phase 10), computed by the worker with `compare_job`.
+
+    The candidate's recommendations and the organization's discovery read these same
+    rows, so both see exactly the same counts and evidence. The comparison holds CV
+    excerpts: it is sealed with the version's data key. Only verifiable counts are in
+    clear. An organization reads a row only while the candidate's `recruiter_visibility`
+    consent is active (storage.matching.visible_profile). `alias_number` is the anonymous
+    discovery label, given the first time the profile is shown to the organization."""
+
+    __tablename__ = "offer_coverages"
+    __table_args__ = (
+        CheckConstraint(_in("status", COVERAGE_STATUSES), name="status"),
+        CheckConstraint("status = 'pending' OR (comparison_enc IS NOT NULL AND required_total IS NOT NULL)", name="current_has_counts"),
+        UniqueConstraint("job_offer_id", "candidate_profile_id"),
+        UniqueConstraint("job_offer_id", "alias_number"),
+        Index("ix_offer_coverages_queue", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    job_offer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job_offers.id", ondelete="CASCADE"), index=True)
+    candidate_profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("candidate_profiles.id", ondelete="CASCADE"), index=True)
+    cv_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cv_versions.id", ondelete="CASCADE"), index=True)
+    criteria_confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending", default="pending")
+    comparison_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    required_documented: Mapped[int | None] = mapped_column()
+    required_total: Mapped[int | None] = mapped_column()
+    preferred_documented: Mapped[int | None] = mapped_column()
+    preferred_total: Mapped[int | None] = mapped_column()
+    needs_review_count: Mapped[int | None] = mapped_column()
+    computed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set after the first computation, notified or not: a recomputation never notifies again.
+    announced: Mapped[bool] = mapped_column(server_default="false", default=False)
+    alias_number: Mapped[int | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow)
+
+
+class DiscoveryOptOut(Base):
+    """A candidate left one offer's pipeline (withdrew an application or a discovery
+    addition): that offer's discovery never proposes them again, unless they apply."""
+
+    __tablename__ = "discovery_opt_outs"
+
+    candidate_profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("candidate_profiles.id", ondelete="CASCADE"), primary_key=True)
+    job_offer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job_offers.id", ondelete="CASCADE"), primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow)
+
+
+class Notification(Base):
+    """An in-app notification (phase 10), never an e-mail. It exists only if the
+    recipient's `notifications` consent was active when it was created
+    (storage.notifications.notify, the only writer). It holds references, not content:
+    what it shows is read at display time, through the usual visibility rules."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(_in("kind", NOTIFICATION_KINDS), name="kind"),
+        UniqueConstraint("user_id", "dedupe_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    job_offer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("job_offers.id", ondelete="CASCADE"), index=True)
+    match_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), index=True)
+    dedupe_key: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow, index=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
