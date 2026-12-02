@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
 // Phase 10 against the real stack (nginx -> FastAPI -> PostgreSQL, worker, Mailpit):
-// recommendations ordered by documented counts (never a proportion) with their evidence,
+// recommendations ordered by what each offer leaves uncovered (never a proportion) with their evidence,
 // anonymous discovery limited to candidates who opted in to recruiter visibility,
 // immediate withdrawal, an explicit addition to the pipeline, in-app notifications only
 // under an explicit and revocable opt-in, and no e-mail at all. Fictional data only.
@@ -129,20 +129,31 @@ async function waitFor(page, check, label) {
   throw new Error(`timed out: ${label}`);
 }
 
+// Lists are read in one snapshot: they re-render while the worker computes or after an addition.
+// Only this run's offers: other public offers may exist on the platform.
 async function recommendationRows(page) {
-  const list = page.getByRole("list", { name: "Offres recommandées" });
-  if ((await list.count()) === 0) return [];
-  const rows = [];
-  for (const row of await list.locator(".recommendation-row").all()) rows.push({ title: await row.getAttribute("aria-label"), counts: await text(row.locator(".recommendation-counts")) });
-  return rows;
+  const rows = await page.getByRole("list", { name: "Offres recommandées" }).locator(".recommendation-row")
+    .evaluateAll((items) => items.map((row) => ({ title: row.getAttribute("aria-label"), text: row.textContent ?? "", counts: (row.querySelector(".recommendation-counts")?.textContent ?? "").replace(/\s+/g, " ").trim() })));
+  return rows.filter((row) => row.text.includes(organization)).map(({ title, counts }) => ({ title, counts }));
+}
+
+// Best-effort cleanup through the API when a run stops early, so no fictional account is left behind.
+async function deleteThroughApi(page) {
+  try {
+    const { csrf_token: token } = await (await page.request.get(`${base}/api/v2/auth/csrf`)).json();
+    await page.request.delete(`${base}/api/v2/me`, { data: { password }, headers: { "X-CSRF-Token": token } });
+  } catch {
+    /* The account is already gone, or the page was never signed in. */
+  }
 }
 
 async function discoveredRows(page) {
-  const list = page.getByRole("list", { name: "Profils découverts" });
-  if ((await list.count()) === 0 || (await page.getByText(/en cours de calcul/).count()) > 0) return [];
-  const rows = [];
-  for (const row of await list.locator(".ranking-row").all()) rows.push({ alias: await text(row.locator(".ranking-alias")), counts: await text(row.locator(".ranking-counts")) });
-  return rows;
+  if ((await page.getByText(/en cours de calcul/).count()) > 0) return [];
+  return page.getByRole("list", { name: "Profils découverts" }).locator(".ranking-row")
+    .evaluateAll((rows) => rows.map((row) => ({
+      alias: (row.querySelector(".ranking-alias")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      counts: (row.querySelector(".ranking-counts")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    })));
 }
 
 const pages = [];
@@ -173,15 +184,15 @@ try {
   // A second offer, published after A's opt-in.
   const platformUrl = await newOffer(recruiter, PLATFORM);
 
-  // Recommendations: the documented count decides, never the proportion (2/3 comes before 1/1).
+  // Recommendations: what each offer leaves uncovered decides (1/1 comes before 2/3), never a proportion.
   await a.goto(`${base}/account/recommendations`);
   await waitFor(a, async () => (await recommendationRows(a)).length === 2, "two recommendations");
   const recommended = await recommendationRows(a);
-  assert.deepEqual(recommended.map((row) => row.title), ["Backend Developer", "Platform Engineer"]);
-  assert.equal(recommended[0].counts, "2/3 requis · 1/2 souhaités · 1 à interpréter");
-  assert.equal(recommended[1].counts, "1/1 requis · 0/1 souhaités · 0 à interpréter");
+  assert.deepEqual(recommended.map((row) => row.title), ["Platform Engineer", "Backend Developer"]);
+  assert.equal(recommended[0].counts, "1/1 requis · 0/1 souhaités · 0 à interpréter");
+  assert.equal(recommended[1].counts, "2/3 requis · 1/2 souhaités · 1 à interpréter");
   const section = a.getByRole("region", { name: "Offres publiques recommandées" });
-  assert.match(await text(section.getByRole("note")), /Couverture documentaire, pas une évaluation : aucun score ni pourcentage\./);
+  assert.match(await text(section.getByRole("note")), /Couverture documentaire, pas une évaluation : aucun score ni pourcentage\. Le tri compte les critères que chaque offre laisse non couverts, et non ceux qu'elle documente, pour ne pas favoriser les offres longues\./);
   assert.ok(!/\d+\s?%|score\s*:|match à/i.test(await section.textContent()), "no percentage or score");
   // Each count opens its evidence, criterion by criterion.
   await a.getByRole("link", { name: "Voir les preuves de « Backend Developer » : 2/3 requis", exact: true }).click();
@@ -267,7 +278,8 @@ try {
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(cspViolations, []);
-  console.log("discovery-smoke: recommendations by documented counts with evidence, anonymous discovery of opted-in candidates only, immediate withdrawal, explicit addition, opt-in notifications without e-mail passed");
+  console.log("discovery-smoke: recommendations by uncovered criteria with evidence, anonymous discovery of opted-in candidates only, immediate withdrawal, explicit addition, opt-in notifications without e-mail passed");
 } finally {
+  for (const page of pages) await deleteThroughApi(page);
   await browser.close();
 }
