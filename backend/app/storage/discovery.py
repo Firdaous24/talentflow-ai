@@ -3,9 +3,11 @@ offers by registered candidates' latest confirmed CV versions.
 
 One computation, two readers, the same rows:
 - a candidate's recommendations: every open, public offer with their own counts and
-  evidence, in the ranking order (app.services.ranking: strict lexicographic key, ties
-  grouped). Never a percentage or a "match";
+  evidence, ordered by what each offer leaves uncovered (app.services.ranking.GapKey:
+  required not covered, then preferred not covered, then to interpret, all ascending;
+  ties grouped), so that long offers are not favoured. Never a percentage or a "match";
 - an organization's discovery for one of its open, public offers: the same rows,
+  in the ranking order of that offer (CoverageKey, the same totals for everyone),
   anonymous, only while the candidate's `recruiter_visibility` consent is active
   (storage.matching.visible_profile, evaluated on every query, never copied). A candidate
   can therefore see every offer for which an organization may discover them, with exactly
@@ -163,7 +165,13 @@ def read_comparison(db: Session, master: bytes, row: OfferCoverage) -> JobCompar
 
 
 def key_of(row: OfferCoverage) -> ranking.CoverageKey:
+    """Discovery: one offer, the same totals for everyone, so the ranking's own key."""
     return ranking.CoverageKey(row.required_documented, row.preferred_documented, row.needs_review_count)
+
+
+def gap_key_of(row: OfferCoverage) -> ranking.GapKey:
+    """Recommendations: across offers, what each offer leaves uncovered (never a proportion)."""
+    return ranking.GapKey(row.required_total - row.required_documented, row.preferred_total - row.preferred_documented, row.needs_review_count)
 
 
 # --- Candidate: recommendations -------------------------------------------------
@@ -181,16 +189,17 @@ def up_to_date(row: OfferCoverage | None, job: JobOffer, version: CVVersion) -> 
 
 
 def order(items: list[Recommendation]) -> list[ranking.Group[Recommendation]]:
-    """The ranking's own function and key on the stored documented counts. Totals never
-    enter it: an offer is never ranked by a proportion. Ties: publication order."""
+    """Fewest uncovered required criteria first, then fewest uncovered preferred ones, then
+    the fewest to interpret; ties grouped in publication order. Documenting more criteria
+    of a longer offer never helps it: only what is left uncovered counts. No proportion."""
     return ranking.rank([
-        ranking.Ranked(key=key_of(item.row), arrived_at=item.job.published_at or item.job.created_at, tie_breaker=str(item.job.id), item=item) for item in items
+        ranking.Ranked(key=gap_key_of(item.row), arrived_at=item.job.published_at or item.job.created_at, tie_breaker=str(item.job.id), item=item) for item in items
     ])
 
 
 def recommendations(db: Session, profile_id: uuid.UUID, version: CVVersion) -> tuple[list[ranking.Group[Recommendation]], int]:
-    """Every open, public offer: computed ones grouped by the ranking key (ties in
-    publication order, not meaningful), plus the number still being computed."""
+    """Every open, public offer: computed ones grouped by what they leave uncovered (ties
+    in publication order, not meaningful), plus the number still being computed."""
     rows = db.execute(
         public_offers().add_columns(Organization.name, OfferCoverage)
         .join(Organization, JobOffer.organization_id == Organization.id)

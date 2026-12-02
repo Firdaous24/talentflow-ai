@@ -14,6 +14,9 @@ from app.services.coverage import CoverageCounts, Gap
 
 SortKey = Literal["required_documented_desc,preferred_documented_desc,needs_review_asc"]
 SORT_KEY = "required_documented_desc,preferred_documented_desc,needs_review_asc"
+# Recommendations compare offers whose totals differ: they sort on what is left uncovered.
+GapSortKey = Literal["required_missing_asc,preferred_missing_asc,needs_review_asc"]
+GAP_SORT_KEY = "required_missing_asc,preferred_missing_asc,needs_review_asc"
 NotificationKind = Literal["offer_published", "profile_added", "application_received"]
 
 
@@ -28,19 +31,22 @@ class RecommendationEntry(Schema):
 
 
 class RecommendationGroup(Schema):
-    required_documented: int
-    preferred_documented: int
+    """Offers that leave the same criteria uncovered (required, preferred) with the same number to interpret."""
+
+    required_missing: int
+    preferred_missing: int
     needs_review: int
     tie_order: Literal["publication_not_meaningful"] = "publication_not_meaningful"
     entries: list[RecommendationEntry]
 
 
 class Recommendations(Schema):
-    """Every open, public offer, ordered by the documentary coverage of the candidate's
-    latest confirmed CV: the same key and the same counts as an organization's ranking."""
+    """Every open, public offer with the documentary coverage of the candidate's latest
+    confirmed CV, ordered by what each offer leaves uncovered (the counts are those an
+    organization sees; the order differs because totals differ between offers)."""
 
     notice: Literal["documentary_coverage_not_an_evaluation"] = "documentary_coverage_not_an_evaluation"
-    sort_key: SortKey = SORT_KEY
+    sort_key: GapSortKey = GAP_SORT_KEY
     cv_status: Literal["confirmed", "missing", "to_review"]
     cv_version: VersionReference | None
     newer_version_to_confirm: bool
