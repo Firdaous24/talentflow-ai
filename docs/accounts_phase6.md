@@ -79,6 +79,7 @@ Erreurs au format `{"detail": {"code", "message"}}` :
   - frontend : CSP stricte (`script-src 'self'` ; l'initialisation du thème est un fichier `/theme-init.js`), `X-Frame-Options`, `Permissions-Policy` et `Cross-Origin-Opener-Policy`.
 - **Journal d'audit** :
   - acteur pseudonymisé par HMAC, sans e-mail, mot de passe ni contenu ;
+  - chaque e-mail envoyé y laisse une entrée `email.sent` (depuis la phase 10) : le type de modèle et l'heure, le destinataire pseudonymisé, jamais l'adresse, l'objet ni le corps ;
   - un déclencheur PostgreSQL interdit `UPDATE` et n'autorise `DELETE` qu'au-delà de 12 mois (rétention A3).
 - **Suppression du compte** :
   - mot de passe exigé ;

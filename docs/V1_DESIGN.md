@@ -654,7 +654,7 @@ Chaque phase est livrable et testable seule. Elle se termine par un tag, une CI 
 
 ### Phase 10 — Découverte et recommandations (v0.12.0)
 
-*Livrée sur `feat/v1-phase10` ; écarts assumés (découverte limitée aux offres ouvertes et publiques, une seule finalité de visibilité, notifications dans l'application seulement et conservées 90 jours) : [discovery_phase10.md](discovery_phase10.md).*
+*Livrée sur `feat/v1-phase10` ; écarts assumés (découverte limitée aux offres ouvertes et publiques, une seule finalité de visibilité, notifications dans l'application seulement et conservées 90 jours ; recommandations triées sur les critères non couverts, décision du 2026-12-01, pour ne pas favoriser les offres longues) : [discovery_phase10.md](discovery_phase10.md).*
 
 - **Périmètre** :
   - offres publiques ;

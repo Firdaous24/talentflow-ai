@@ -23,7 +23,7 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 
 ### Backend (Python 3.11, venv `backend/.venv`)
 - Tests : `cd backend && PYTHONDONTWRITEBYTECODE=1 .venv/Scripts/python.exe -m pytest -p no:cacheprovider -q`
-  (référence phase 10 : **1086 passés** avec `TEST_DATABASE_URL` ; sans elle, 733 passent et les 353 tests sur base sont ignorés).
+  (référence phase 10 : **1088 passés** avec `TEST_DATABASE_URL` ; sans elle, 733 passent et les 355 tests sur base sont ignorés).
   `TEST_DATABASE_URL` doit viser une base **jetable** (les fixtures font `downgrade base` puis `TRUNCATE`) : jamais la base Compose.
   Exemple : `docker run -d --rm --name tf-test-pg -p 127.0.0.1:55432:5432 -e POSTGRES_DB=talentflow_test -e POSTGRES_USER=talentflow_test -e POSTGRES_PASSWORD=test-only-local postgres:17.11-bookworm`
 - Migrations : `.venv/Scripts/python.exe -m alembic upgrade head` (URL via `DATABASE_URL` ou `POSTGRES_*`) ; toute migration est réversible
@@ -122,8 +122,9 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
   sous la liste. La levée d'anonymat est volontaire, motivée et journalisée (jamais l'identité ni la note dans l'audit).
 - Un candidat inscrit n'est visible d'un recruteur que tant que son consentement `recruiter_visibility` est actif :
   la règle vit dans `storage/matching.visible_profile()` et ne se recopie jamais.
-- Recommandations et découverte (`storage/discovery.py`) : une seule couverture par offre publique et candidat·e, lue des deux côtés ;
-  tri par `ranking.rank` sur les comptes documentés, jamais une proportion. La découverte ne porte que sur les offres ouvertes et
+- Recommandations et découverte (`storage/discovery.py`) : une seule couverture par offre publique et candidat·e, lue des deux côtés.
+  Recommandations : tri sur les critères **non couverts** (`ranking.GapKey` : requis, puis souhaités, puis « à interpréter », croissants),
+  pour ne pas favoriser les offres longues ; découverte : clé du classement (`CoverageKey`). Jamais une proportion. La découverte ne porte que sur les offres ouvertes et
   publiques, passe par `visible_profile()` et reste anonyme (« Profil D-n ») ; l'ajout au pipeline est explicite, profil par profil,
   et le retrait d'un·e candidat·e est respecté (`discovery_opt_outs`).
 - Notifications : dans l'application seulement, jamais d'e-mail ; seul `storage/notifications.notify()` les crée, et seulement si le
@@ -145,6 +146,7 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
   Tout code qui lit ou écrit un CV passe par `backend/app/storage/cv.py`.
 - Marché v1 : Maroc uniquement (loi 09-08) ; toute instance en ligne est une démo avec avertissement visible. Rétention : V1_DESIGN §5.4.
 - Journal d'audit : en ajout seul (déclencheur PostgreSQL), acteur pseudonymisé, jamais d'e-mail, de mot de passe ni de contenu.
+  Chaque e-mail envoyé passe par `auth.send_mail()` et laisse une entrée `email.sent` (modèle et heure seulement, destinataire pseudonymisé).
 
 ## Données et secrets
 - Ne jamais lire, afficher ni commiter `.env`, clés, jetons ou CV réels. Aucun secret par défaut dans le code : tout passe par l'environnement. Fixtures : données fictives uniquement
