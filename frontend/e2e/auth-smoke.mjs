@@ -151,6 +151,13 @@ try {
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByText("You are signed out.", { exact: true }).waitFor();
   assert.equal(await status("/api/v2/orgs"), 401);
+  // Clean up: the fictional recruiter and its organization are deleted, like every other test account.
+  await signIn(recruiter, "Sign in");
+  await page.getByText("Recruiter space", { exact: true }).waitFor();
+  const recruiterZone = page.locator("section", { has: page.getByRole("heading", { name: "Delete my account" }) });
+  await recruiterZone.getByLabel("Current password", { exact: true }).fill(password);
+  await recruiterZone.getByRole("button", { name: "Permanently delete my account", exact: true }).click();
+  await page.getByText("Your account and its personal data have been deleted.", { exact: true }).waitFor();
 
   // Narrow screens: the role choice fits without horizontal scrolling.
   await page.setViewportSize({ width: 390, height: 844 });
