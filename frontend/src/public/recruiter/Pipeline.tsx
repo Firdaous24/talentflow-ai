@@ -11,6 +11,7 @@ import type { Failure } from "../candidate/shared";
 import { recruiterApi } from "./api";
 import type { MatchHistory, OrgJobDetail, Pipeline, PipelineCard, Stage, StageLabel } from "./api";
 import { useRecruiterError } from "./errors";
+import { intlLocale } from "../../i18n";
 import "./recruiter.css";
 
 /**
@@ -140,7 +141,7 @@ function HistoryList({ org, matchId, version }: { org: string; matchId: string; 
   }, [org, matchId, version]);
   if (failure) return <Notice tone={failure.tone}>{failure.text}</Notice>;
   if (!history) return <Skeleton width="80%" />;
-  const time = (value: string) => new Date(value).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
+  const time = (value: string) => new Date(value).toLocaleString(intlLocale(i18n.language), { dateStyle: "medium", timeStyle: "short" });
   return (
     <ol className="pipeline-history" aria-label={t("recruiter.pipeline.historyTitle")}>
       {history.events.map((event) => (
@@ -233,7 +234,7 @@ function StageSettings({ org, stages, onChange }: { org: string; stages: Stage[]
             <li key={stage.id} className="stage-row">
               <form className="stage-rename" onSubmit={(event) => { event.preventDefault(); if (draft.trim()) void run(() => api.updateStage(stage.id, { name: draft.trim() })).then(() => setRenaming((value) => ({ ...value, [stage.id]: "" }))); }}>
                 <label htmlFor={`stage-${stage.id}`}>{t("recruiter.pipeline.renameLabel", { stage: label })}</label>
-                <input id={`stage-${stage.id}`} maxLength={60} placeholder={label} value={draft} onChange={(event) => setRenaming((value) => ({ ...value, [stage.id]: event.target.value }))} />
+                <input id={`stage-${stage.id}`} dir="auto" maxLength={60} placeholder={label} value={draft} onChange={(event) => setRenaming((value) => ({ ...value, [stage.id]: event.target.value }))} />
                 <button type="submit" className="button ghost small" disabled={!draft.trim()}>{t("recruiter.pipeline.rename")}</button>
               </form>
               <span className="subtle">{t("recruiter.pipeline.stageCount", { count: stage.match_count })}</span>
@@ -249,7 +250,7 @@ function StageSettings({ org, stages, onChange }: { org: string; stages: Stage[]
       <p className="subtle">{t("recruiter.pipeline.deleteHint")}</p>
       <form className="stage-add" onSubmit={(event) => void add(event)}>
         <label htmlFor={newId}>{t("recruiter.pipeline.newStage")}</label>
-        <input id={newId} maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />
+        <input id={newId} dir="auto" maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />
         <button type="submit" className="button secondary small" disabled={!name.trim() || stages.length >= 12}><Plus size={14} aria-hidden="true" />{t("recruiter.pipeline.addStage")}</button>
       </form>
       {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}
@@ -357,7 +358,7 @@ export function PipelinePage({ org }: { org: string | null }) {
       <Link to="/account/jobs" className="back-link"><ArrowLeft size={15} aria-hidden="true" />{t("recruiter.jobs.back")}</Link>
       <div className="page-heading">
         <div>
-          <h2 className="candidate-title">{job?.title || t("recruiter.jobs.untitled")}</h2>
+          <h2 className="candidate-title"><bdi>{job?.title || t("recruiter.jobs.untitled")}</bdi></h2>
           <p>{t("recruiter.pipeline.lead")}</p>
         </div>
       </div>

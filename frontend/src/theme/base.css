@@ -328,7 +328,7 @@ kbd,
   align-items: flex-start;
   padding: var(--space-4) var(--space-5);
   border: var(--rule) solid var(--line);
-  border-left-width: 3px;
+  border-inline-start-width: 3px;
   border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text-muted);
@@ -343,7 +343,7 @@ kbd,
   margin-top: 2px;
 }
 .notice.info {
-  border-left-color: var(--accent);
+  border-inline-start-color: var(--accent);
   background: var(--surface);
   color: var(--text-muted);
 }
@@ -352,7 +352,7 @@ kbd,
 }
 .notice.warning {
   border-color: var(--review-line);
-  border-left-color: var(--review-solid);
+  border-inline-start-color: var(--review-solid);
   background: var(--review-bg);
   color: var(--review);
 }
@@ -362,7 +362,7 @@ kbd,
 }
 .notice.error {
   border-color: var(--danger-line);
-  border-left-color: var(--danger);
+  border-inline-start-color: var(--danger);
   background: var(--danger-bg);
   color: var(--danger);
 }
@@ -437,7 +437,7 @@ kbd,
 /* Toasts */
 .toast-region {
   position: fixed;
-  right: var(--space-5);
+  inset-inline-end: var(--space-5);
   bottom: var(--space-5);
   z-index: 80;
   display: grid;
@@ -451,7 +451,7 @@ kbd,
   gap: var(--space-3);
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   border: var(--rule) solid var(--line);
-  border-left: 3px solid var(--accent);
+  border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
   box-shadow: var(--shadow-lg);
@@ -466,13 +466,13 @@ kbd,
   color: var(--text);
 }
 .toast.success {
-  border-left-color: var(--documented-solid);
+  border-inline-start-color: var(--documented-solid);
 }
 .toast.success > svg {
   color: var(--documented);
 }
 .toast.error {
-  border-left-color: var(--danger);
+  border-inline-start-color: var(--danger);
 }
 .toast.error > svg {
   color: var(--danger);
@@ -526,4 +526,21 @@ kbd,
   .skeleton {
     animation: none;
   }
+}
+
+/* Right to left (phase 11). Arabic letters join: no letter spacing, and no uppercase transform
+   (it does not apply to Arabic and would change Latin codes inside Arabic text). */
+:root:lang(ar) *,
+:root:lang(ar) *::before,
+:root:lang(ar) *::after {
+  letter-spacing: 0 !important;
+}
+:root:lang(ar) .eyebrow,
+:root:lang(ar) .demo-banner strong {
+  text-transform: none;
+}
+/* Only directional icons point the other way (arrows, chevrons, sign in or out). Logos, status
+   icons and every quoted CV or job text keep their own direction (dir="auto" or <bdi>). */
+[dir="rtl"] :is(.lucide-arrow-left, .lucide-arrow-right, .lucide-chevron-left, .lucide-chevron-right, .lucide-arrow-up-right, .lucide-log-out, .lucide-log-in) {
+  transform: scaleX(-1);
 }

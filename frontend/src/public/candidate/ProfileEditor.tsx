@@ -47,9 +47,9 @@ function TextInput({ label, value, onChange, readOnly, multiline }: { label: str
     <div className="auth-field">
       <label htmlFor={id}>{label}</label>
       {multiline ? (
-        <textarea id={id} value={value} rows={3} maxLength={2000} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
+        <textarea id={id} dir="auto" value={value} rows={3} maxLength={2000} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <input id={id} value={value} maxLength={2000} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
+        <input id={id} dir="auto" value={value} maxLength={2000} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
       )}
     </div>
   );

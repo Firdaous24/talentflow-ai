@@ -64,7 +64,7 @@
 }
 .banner-footnote {
   display: inline-block;
-  margin-left: 13px;
+  margin-inline-start: 13px;
   color: var(--accent-text);
   font-size: var(--text-2xs);
 }
@@ -73,7 +73,7 @@
   height: 230px;
   flex-shrink: 0;
   position: relative;
-  margin-right: 12px;
+  margin-inline-end: 12px;
 }
 .art-orbit {
   border-radius: 50%;
@@ -84,13 +84,13 @@
   width: 320px;
   height: 320px;
   top: -48px;
-  left: -14px;
+  inset-inline-start: -14px;
 }
 .orbit-two {
   width: 420px;
   height: 420px;
   top: -98px;
-  left: -64px;
+  inset-inline-start: -64px;
 }
 .art-document {
   width: 200px;
@@ -99,7 +99,7 @@
   background: var(--surface);
   transform: rotate(-7deg);
   position: absolute;
-  left: 35px;
+  inset-inline-start: 35px;
   top: 2px;
   box-shadow: 0 20px 35px color-mix(in srgb, var(--accent) 22%, transparent);
   padding: 21px;
@@ -132,7 +132,7 @@
 }
 .art-header > span {
   color: var(--accent-text);
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .art-rule {
   height: 1px;
@@ -173,7 +173,7 @@
 }
 .art-chip {
   position: absolute;
-  right: 3px;
+  inset-inline-end: 3px;
   bottom: 14px;
   display: flex;
   align-items: center;
@@ -192,7 +192,7 @@
 }
 .art-spark {
   position: absolute;
-  right: 9px;
+  inset-inline-end: 9px;
   top: 16px;
   padding: 12px;
   border-radius: 11px;
@@ -240,7 +240,7 @@
 }
 .overview-card > .badge {
   position: absolute;
-  right: 20px;
+  inset-inline-end: 20px;
   top: 23px;
 }
 .overview-card h3 {
@@ -364,7 +364,7 @@
   margin-top: 5px;
 }
 .roadmap-item .badge {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-size: var(--text-2xs);
 }
 .roadmap-card .roadmap-note {
@@ -392,7 +392,7 @@
 .activity-time {
   color: var(--text-faint);
   font-size: var(--text-xs);
-  margin-left: auto;
+  margin-inline-start: auto;
   white-space: nowrap;
 }
 .content-footer {
@@ -430,7 +430,7 @@
   margin-top: 4px;
 }
 .step-number {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--accent-text);
   font-size: var(--text-xl);
   font-weight: 600;
@@ -635,7 +635,7 @@
 }
 .notice ul {
   list-style: disc;
-  padding-left: 17px;
+  padding-inline-start: 17px;
   margin: 9px 0 0;
   font-size: var(--text-sm);
   line-height: 1.8;
@@ -687,7 +687,7 @@
   font-size: var(--text-xl);
 }
 .candidate-heading .badge {
-  margin-left: auto;
+  margin-inline-start: auto;
   align-self: flex-start;
 }
 .contact-details {
@@ -746,7 +746,7 @@
   padding: 3px 7px;
   border-radius: 5px;
   font-size: var(--text-2xs);
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .record {
   border-bottom: 1px solid var(--line);
@@ -957,10 +957,10 @@
   }
   .document-art {
     width: 240px;
-    margin-right: 0;
+    margin-inline-end: 0;
   }
   .art-document {
-    left: 12px;
+    inset-inline-start: 12px;
   }
   .dashboard-bottom {
     grid-template-columns: 1fr 1fr;
@@ -986,7 +986,7 @@
   }
   .overview-card > .badge {
     position: static;
-    margin-left: 10px;
+    margin-inline-start: 10px;
   }
   .dashboard-bottom {
     grid-template-columns: 1fr;
@@ -1085,7 +1085,7 @@
     padding: 20px;
   }
   .candidate-heading .badge {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   .candidate-heading h2 {
     font-size: var(--text-xl);
@@ -1104,10 +1104,10 @@
     gap: 12px;
   }
   .candidate-row .badge {
-    margin-left: 56px;
+    margin-inline-start: 56px;
   }
   .candidate-row > svg {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .candidate-row h3 {
     font-size: var(--text-sm);

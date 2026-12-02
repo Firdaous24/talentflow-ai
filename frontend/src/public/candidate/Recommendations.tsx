@@ -48,11 +48,11 @@ function Entry({ entry }: { entry: RecommendationEntry }) {
   return (
     <li className="recommendation-row" aria-label={title}>
       <div className="recommendation-head">
-        <Link to={`/account/recommendations/${entry.job_id}`} className="recommendation-title">{title}</Link>
+        <Link to={`/account/recommendations/${entry.job_id}`} className="recommendation-title"><bdi>{title}</bdi></Link>
         {entry.application && <Badge tone="green">{t(`candidate.recommendations.entered.${entry.application}`)}</Badge>}
       </div>
       <span className="subtle">
-        {entry.organization}
+        <bdi>{entry.organization}</bdi>
         {entry.published_at ? ` · ${t("candidate.recommendations.published", { date: formatDate(entry.published_at, i18n.language) })}` : ""}
       </span>
       <EntryCounts entry={entry} title={title} />
@@ -253,16 +253,16 @@ export function RecommendationPage() {
         <>
           <div className="page-heading">
             <div>
-              <h2 className="candidate-title">{detail.title || t("candidate.offers.untitled")}</h2>
+              <h2 className="candidate-title"><bdi>{detail.title || t("candidate.offers.untitled")}</bdi></h2>
               <p>
-                {detail.organization}
+                <bdi>{detail.organization}</bdi>
                 {detail.published_at ? ` · ${t("candidate.recommendations.published", { date: formatDate(detail.published_at, i18n.language) })}` : ""}
               </p>
             </div>
           </div>
           <details className="card account-card offer-source">
             <summary>{t("candidate.recommendations.source")}</summary>
-            <pre>{detail.source_text}</pre>
+            <pre dir="auto">{detail.source_text}</pre>
           </details>
           <CoverageView key={`${detail.job_id}-${initialFilter}`} report={report} source={detail.source_text} initialFilter={initialFilter} />
           <GapsView gaps={detail.gaps} />

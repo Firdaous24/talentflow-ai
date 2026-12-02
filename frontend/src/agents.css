@@ -97,7 +97,7 @@
 }
 .agent-prerequisites ul {
   margin: var(--space-2) 0 0;
-  padding-left: var(--space-6);
+  padding-inline-start: var(--space-6);
 }
 .agent-prerequisites li + li {
   margin-top: var(--space-1);
@@ -180,7 +180,7 @@
 .graph-edge {
   position: absolute;
   top: 19px;
-  right: calc(50% + 24px);
+  inset-inline-end: calc(50% + 24px);
   width: calc(100% - 48px);
   height: 2px;
   border-radius: 2px;
@@ -302,19 +302,19 @@
   gap: var(--space-2) var(--space-5);
   align-items: start;
   padding: var(--space-5) var(--space-6);
-  border-left-width: 3px;
+  border-inline-start-width: 3px;
 }
 .agent-status.tone-review {
-  border-left-color: var(--review-solid);
+  border-inline-start-color: var(--review-solid);
 }
 .agent-status.tone-documented {
-  border-left-color: var(--documented-solid);
+  border-inline-start-color: var(--documented-solid);
 }
 .agent-status.tone-stopped {
-  border-left-color: var(--danger);
+  border-inline-start-color: var(--danger);
 }
 .agent-status.tone-neutral {
-  border-left-color: var(--line-strong);
+  border-inline-start-color: var(--line-strong);
 }
 .agent-status h2 {
   font-family: var(--font-display);
@@ -507,7 +507,7 @@
   }
   .graph-edge {
     top: 15px;
-    right: calc(50% + 18px);
+    inset-inline-end: calc(50% + 18px);
     width: calc(100% - 36px);
   }
   .agent-status {

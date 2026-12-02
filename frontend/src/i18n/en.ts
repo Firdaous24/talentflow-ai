@@ -9,7 +9,7 @@ export const en: Shape<typeof fr> = {
     demoBanner: "Demo version",
     demoBannerDetail: "Fictional data or invited users only. Service intended for users located in Morocco.",
     nav: { label: "Public navigation", demo: "Try the demo", login: "Sign in", register: "Create an account", account: "My space", home: "TalentFlow AI home" },
-    language: { label: "Language", fr: "Français", en: "English", switchTo: "Switch to {{language}}" },
+    language: { label: "Language", fr: "Français", en: "English", ar: "العربية", switchTo: "Switch to {{language}}" },
     theme: { toDark: "Switch to dark theme", toLight: "Switch to light theme" },
     footer: { market: "Demo service intended for users located in Morocco (law 09-08). Not offered in the European Union.", terms: "Terms of use", privacy: "Privacy", legal: "Legal pages" },
     errors: {
@@ -139,7 +139,7 @@ export const en: Shape<typeof fr> = {
       members_other: "{{count}} members",
       owner: "Owner",
       member: "Member",
-      next: "Job posts, CV import and the anonymous ranking arrive in the next releases.",
+      next: "Job posts, CV import and the anonymous ranking are in the “Job posts” tab.",
     },
     consentsTitle: "Consents",
     consentsLead: "Each purpose is separate, dated and versioned. Withdrawing a consent takes effect immediately.",

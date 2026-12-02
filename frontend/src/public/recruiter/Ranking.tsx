@@ -89,7 +89,7 @@ function RevealForm({ onReveal }: { onReveal: (reason: RevealReason, note: strin
       </div>
       <div className="auth-field">
         <label htmlFor={noteId}>{t("recruiter.reveal.note")}</label>
-        <textarea id={noteId} rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+        <textarea id={noteId} dir="auto" rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
       </div>
       <button type="submit" className="button secondary" disabled={busy || note.trim().length < 5}>{t("recruiter.reveal.submit")}</button>
     </form>
@@ -116,7 +116,7 @@ function Invite({ org, profileId }: { org: string; profileId: string }) {
       {link && (
         <div className="auth-field">
           <label htmlFor={`invite-${profileId}`}>{t("recruiter.review.inviteUrl", { date: formatDate(link.expires_at, i18n.language) })}</label>
-          <input id={`invite-${profileId}`} readOnly value={link.url} onFocus={(event) => event.target.select()} />
+          <input id={`invite-${profileId}`} dir="ltr" readOnly value={link.url} onFocus={(event) => event.target.select()} />
         </div>
       )}
       {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}

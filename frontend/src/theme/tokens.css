@@ -195,3 +195,13 @@
     --duration-slow: 0ms;
   }
 }
+
+/* Arabic (phase 11, design §7.4). Latin text keeps its faces; Arabic letters come, character by
+   character, from the self-hosted Arabic faces (@fontsource, Arabic subsets only). Digits stay
+   Western: dates and numbers are formatted with the latn numbering system. */
+:root:lang(ar) {
+  --font-display: "Instrument Serif", "Noto Naskh Arabic", "Iowan Old Style", Georgia, serif;
+  --font-sans: "Inter Variable", "Inter", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Sans Arabic", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --tracking-caps: 0;
+}

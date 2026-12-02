@@ -1,11 +1,11 @@
-/** French: the default language of the public pages and account spaces (design §7.4). */
+/** French: the default language of the public pages and account spaces (design §7.4); en.ts and ar.ts mirror it key for key. */
 export const fr = {
   common: {
     brandTagline: "Recrutement fondé sur les preuves",
     demoBanner: "Version de démonstration",
     demoBannerDetail: "Données fictives ou utilisateurs invités uniquement. Service destiné aux utilisateurs situés au Maroc.",
     nav: { label: "Navigation publique", demo: "Essayer la démo", login: "Se connecter", register: "Créer un compte", account: "Mon espace", home: "Accueil TalentFlow AI" },
-    language: { label: "Langue", fr: "Français", en: "English", switchTo: "Passer en {{language}}" },
+    language: { label: "Langue", fr: "Français", en: "English", ar: "العربية", switchTo: "Passer en {{language}}" },
     theme: { toDark: "Passer au thème sombre", toLight: "Passer au thème clair" },
     footer: { market: "Service de démonstration destiné aux utilisateurs situés au Maroc (loi 09-08). Non proposé dans l'Union européenne.", terms: "Conditions d'utilisation", privacy: "Confidentialité", legal: "Pages légales" },
     errors: {
@@ -135,7 +135,7 @@ export const fr = {
       members_other: "{{count}} membres",
       owner: "Propriétaire",
       member: "Membre",
-      next: "Les offres, l'import de CV et le classement anonyme arrivent dans les prochaines versions.",
+      next: "Les offres, l'import de CV et le classement anonyme sont dans l'onglet «\u00a0Offres\u00a0».",
     },
     consentsTitle: "Consentements",
     consentsLead: "Chaque finalité est séparée, datée et versionnée. Retirer un consentement prend effet immédiatement.",

@@ -182,7 +182,8 @@ describe("Applications and claim links", () => {
     });
     renderAt("/account/offers");
     const offers = await screen.findByRole("region", { name: "Offres publiques" });
-    await within(offers).findByText("Hiring Org · 5 critères");
+    // The organization name is isolated in <bdi> (phase 11, RTL): the visible text is unchanged.
+    await within(offers).findByText((_, element) => element?.tagName === "SPAN" && element.textContent === "Hiring Org · 5 critères");
     await user.click(within(offers).getByRole("button", { name: "Postuler · Backend Developer · Hiring Org" }));
     expect(await within(offers).findByText("Activez d'abord « Visibilité auprès des recruteurs » dans l'aperçu.")).toBeInTheDocument();
   });

@@ -6,7 +6,7 @@ import { API_BASE_URL } from "../api";
  * GET /api/v2/auth/csrf, refreshed once if the server rejects it.
  */
 export type Role = "candidate" | "recruiter" | "admin";
-export type Locale = "fr" | "en";
+export type Locale = "fr" | "en" | "ar";
 export interface OrganizationSummary { id: string; name: string; org_role: "owner" | "member" }
 export interface Account { id: string; email: string; role: Role; locale: Locale; email_verified: boolean; created_at: string; organizations: OrganizationSummary[] }
 export interface Organization extends OrganizationSummary { created_at: string; member_count: number }
