@@ -1,8 +1,9 @@
 """Recommendations for candidates and discovery for recruiters (phase 10).
 
 - A recommendation is an open, public offer with the documentary coverage of the
-  candidate's latest confirmed CV, ordered by the ranking key and shown with its counts
-  and its evidence, criterion by criterion. Never a percentage or a "match".
+  candidate's latest confirmed CV, ordered by what it leaves uncovered (required, then
+  preferred, then to interpret, ascending) and shown with its counts and its evidence,
+  criterion by criterion. Never a percentage or a "match".
 - Discovery shows an organization, for one of its open, public offers, the registered
   candidates whose `recruiter_visibility` consent is active, anonymous, in the same order.
   Withdrawing the consent removes them at once: the rule of storage.matching runs on
@@ -57,7 +58,7 @@ def counts_of(row: OfferCoverage) -> Counts:
 # --- Candidates: recommendations ---------------------------------------------
 
 
-@candidate_router.get("/recommendations", response_model=Recommendations, summary="Open public offers, ordered by the documentary coverage of my confirmed CV")
+@candidate_router.get("/recommendations", response_model=Recommendations, summary="Open public offers, ordered by what my confirmed CV leaves uncovered")
 def list_recommendations(user: User = Candidate, db: Session = DbDep) -> Recommendations:
     profile = own_profile(db, user)
     latest = latest_version(db, profile)
@@ -71,7 +72,7 @@ def list_recommendations(user: User = Candidate, db: Session = DbDep) -> Recomme
         cv_status="confirmed", cv_version=VersionReference(id=version.id, number=version.number), newer_version_to_confirm=latest.id != version.id,
         public_offers=public, pending=pending,
         groups=[RecommendationGroup(
-            required_documented=group.key.required_documented, preferred_documented=group.key.preferred_documented, needs_review=group.key.needs_review,
+            required_missing=group.key.required_missing, preferred_missing=group.key.preferred_missing, needs_review=group.key.needs_review,
             entries=[RecommendationEntry(
                 job_id=entry.item.job.id, title=entry.item.job.title, organization=entry.item.organization, published_at=entry.item.job.published_at,
                 counts=counts_of(entry.item.row), application=entered.get(entry.item.job.id),
