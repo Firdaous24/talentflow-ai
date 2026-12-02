@@ -38,8 +38,50 @@ def verify(client: TestClient, email: str):
     return unsafe(client, "POST", "/api/v2/auth/verify-email", {"token": last_link(email, "/verify-email")})
 
 
-def login(client: TestClient, email: str, password: str = PASSWORD):
-    return unsafe(client, "POST", "/api/v2/auth/login", {"email": email, "password": password})
+# Phase 11: recruiters confirm a second factor in every session. The helpers enroll an
+# authenticator on the first sign-in and keep its secret here, keyed by address.
+MFA_SECRETS: dict[str, str] = {}
+
+
+def totp(secret: str, offset: int = 0) -> str:
+    from app.auth import mfa
+
+    return mfa.code_at(secret, mfa.current_step() + offset)
+
+
+def forget_last_code(email: str) -> None:
+    """Let the next sign-in reuse the current time step (tests sign in several times per 30 s)."""
+    from sqlalchemy import update
+
+    from app.db.models import User
+    from app.db.session import get_engine
+
+    with get_engine().begin() as connection:
+        connection.execute(update(User).where(User.email == email.lower()).values(mfa_last_step=None))
+
+
+def complete_mfa(client: TestClient, email: str, response):
+    """Enroll (first sign-in) or confirm the second factor when the account requires it."""
+    mfa = response.json()["account"]["mfa"]
+    if not mfa["required"] or mfa["verified"]:
+        return response
+    if not mfa["enabled"]:
+        setup = unsafe(client, "POST", "/api/v2/auth/mfa/setup")
+        assert setup.status_code == 200, setup.text
+        MFA_SECRETS[email.lower()] = setup.json()["secret"]
+        confirmed = unsafe(client, "POST", "/api/v2/auth/mfa/enable", {"code": totp(MFA_SECRETS[email.lower()])})
+    else:
+        forget_last_code(email)
+        confirmed = unsafe(client, "POST", "/api/v2/auth/mfa/verify", {"code": totp(MFA_SECRETS[email.lower()])})
+    assert confirmed.status_code == 200, confirmed.text
+    return confirmed
+
+
+def login(client: TestClient, email: str, password: str = PASSWORD, second_factor: bool = True):
+    response = unsafe(client, "POST", "/api/v2/auth/login", {"email": email, "password": password})
+    if second_factor and response.status_code == 200:
+        return complete_mfa(client, email, response)
+    return response
 
 
 def sign_up(client: TestClient, email: str, role: str = "candidate") -> dict:

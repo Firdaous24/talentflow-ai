@@ -15,6 +15,7 @@ from app.api.v2.account import member_count
 from app.api.v2.deps import DbDep, SettingsDep, api_error, audit, require_role
 from app.api.v2.schemas import Member, Organization, OrganizationCreate
 from app.core.config import Settings
+from app.db import rls
 from app.db.models import Membership, User
 from app.db.models import Organization as OrganizationRow
 from app.storage import pipeline
@@ -33,6 +34,7 @@ def own_membership(db: Session, user: User, organization_id: uuid.UUID) -> Membe
     membership = db.scalar(select(Membership).where(Membership.organization_id == organization_id, Membership.user_id == user.id))
     if membership is None:
         raise api_error(404, "not_found", "Organization not found.")
+    rls.set_context(db, org_id=organization_id)  # Row-level security: this organization's rows only.
     return membership
 
 
@@ -41,12 +43,16 @@ def create_organization(body: OrganizationCreate, user: User = Recruiter, db: Se
     owned = db.scalar(select(func.count()).select_from(Membership).where(Membership.user_id == user.id, Membership.org_role == "owner")) or 0
     if owned >= MAX_OWNED_ORGANIZATIONS:
         raise api_error(409, "organization_limit", f"An account can own at most {MAX_OWNED_ORGANIZATIONS} organizations.")
-    organization = OrganizationRow(name=body.name)
-    db.add(organization)
-    db.flush()
-    membership = Membership(user_id=user.id, organization_id=organization.id, org_role="owner")
-    db.add(membership)
-    pipeline.ensure_stages(db, organization.id)  # The default pipeline stages (phase 9).
+    # The creator becomes the first member: the only membership written by someone who is not
+    # yet a member, hence the explicit cross-tenant scope (row-level security, phase 11).
+    with rls.system_scope(db):
+        organization = OrganizationRow(name=body.name)
+        db.add(organization)
+        db.flush()
+        membership = Membership(user_id=user.id, organization_id=organization.id, org_role="owner")
+        db.add(membership)
+        pipeline.ensure_stages(db, organization.id)  # The default pipeline stages (phase 9).
+        db.flush()
     audit(db, settings, "organization.created", user.id, "organization", organization.id)
     db.commit()
     db.refresh(membership)

@@ -8,11 +8,15 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
+from app.db import rls
 
 
 @lru_cache(maxsize=4)
 def engine_for(url: URL) -> Engine:
-    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+    """The application engine: every connection runs as the row-level security role (phase 11)."""
+    engine = create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+    rls.attach(engine)
+    return engine
 
 
 def get_engine() -> Engine:

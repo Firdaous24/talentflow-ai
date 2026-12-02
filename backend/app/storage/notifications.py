@@ -18,6 +18,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.db import rls
 from app.db.models import CandidateProfile as ProfileRow
 from app.db.models import Consent, JobOffer, Match, Membership, Notification, OfferCoverage, Organization, utcnow, uuid7
 from app.storage import matching
@@ -38,11 +39,13 @@ def notify(db: Session, user_id: uuid.UUID | None, kind: str, dedupe_key: str, j
     if opted_in_since(db, user_id) is None:
         return False
     statement = insert(Notification).values(id=uuid7(), user_id=user_id, kind=kind, dedupe_key=dedupe_key, job_offer_id=job_offer_id, match_id=match_id)
-    return db.execute(statement.on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])).rowcount == 1
+    with rls.system_scope(db):  # Written for another account: the recipient's row (phase 11).
+        return db.execute(statement.on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])).rowcount == 1
 
 
 def notify_members(db: Session, organization_id: uuid.UUID, kind: str, dedupe_key: str, job_offer_id: uuid.UUID, match_id: uuid.UUID) -> int:
-    members = db.scalars(select(Membership.user_id).where(Membership.organization_id == organization_id)).all()
+    with rls.system_scope(db):  # The members of the offer's organization, read for a candidate's action.
+        members = db.scalars(select(Membership.user_id).where(Membership.organization_id == organization_id)).all()
     return sum(notify(db, user_id, kind, dedupe_key, job_offer_id, match_id) for user_id in members)
 
 

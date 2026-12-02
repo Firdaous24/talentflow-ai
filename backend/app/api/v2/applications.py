@@ -23,6 +23,7 @@ from app.api.v2.recruiter_schemas import MatchSource
 from app.api.v2.schemas import Schema, TokenRequest
 from app.auth.security import hash_token
 from app.core.config import Settings
+from app.db import rls
 from app.db.models import CandidateProfile as ProfileRow
 from app.db.models import Consent, CVVersion, ImportBatch, ImportItem, JobOffer, Match, Organization, User, utcnow
 from app.storage import discovery, matching, notifications
@@ -131,6 +132,9 @@ def withdraw(application_id: uuid.UUID, user: User = Candidate, db: Session = Db
 
 
 def claimed_profile(db: Session, token: str) -> ProfileRow:
+    # The link itself is the credential: the claim routes read, delete or move an imported
+    # profile of the organization, a cross-tenant step by design (row-level security, phase 11).
+    rls.set_context(db, system=True)
     profile = db.scalar(select(ProfileRow).where(ProfileRow.claim_token_hash == hash_token(token), ProfileRow.origin == "imported"))
     now = utcnow()
     if profile is None or profile.claim_expires_at is None or profile.claim_expires_at <= now or profile.expires_at <= now:

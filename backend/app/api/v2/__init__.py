@@ -9,6 +9,7 @@ from app.api.v2.candidate import overview_router as candidate_overview_router
 from app.api.v2.candidate import router as candidate_router
 from app.api.v2.discovery import candidate_router as recommendations_router
 from app.api.v2.discovery import recruiter_router as discovery_router
+from app.api.v2.mfa import router as mfa_router
 from app.api.v2.notifications import router as notifications_router
 from app.api.v2.pipeline import router as pipeline_router
 from app.api.v2.recruiter import router as recruiter_router
@@ -16,6 +17,7 @@ from app.api.v2.spaces import router as spaces_router
 
 router = APIRouter(prefix="/api/v2")
 router.include_router(auth_router)
+router.include_router(mfa_router)
 router.include_router(account_router)
 router.include_router(spaces_router)
 router.include_router(candidate_router)

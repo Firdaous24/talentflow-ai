@@ -22,8 +22,11 @@ Retention pass, every WORKER_INTERVAL_SECONDS (one hour by default), deletes:
 - audit entries older than 12 months (decision A3; the append-only trigger allows nothing younger);
 - encrypted original PDF files whose CV version no longer exists (older than one hour,
   so an upload in progress is never touched). Their data key is already deleted, so
-  they were unreadable; removing them completes the deletion.
+  they were unreadable; removing them completes the deletion;
+- (phase 11, `app.retention`) candidate accounts inactive for 12 months, 30 days after an
+  e-mail notice sent at 11 months, and offers closed for 6 months.
 
+Each pass that purged something leaves one `retention.purged` audit entry with the counts.
 Only counts are logged, never personal data.
 """
 
@@ -35,16 +38,19 @@ import time
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, literal_column, or_, select
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.orm import Session
 
+from app import retention
 from app.api.v2.deps import SESSION_IDLE
-from app.db.models import AuditLog, AuthSession, CVVersion, EmailToken, utcnow
+from app.core.config import Settings, get_settings
+from app.db import rls
+from app.db.models import AuthSession, CVVersion, EmailToken, utcnow
 from app.db.session import get_engine
 from app.storage import discovery, files, matching, notifications, reports
+from app.storage.audit import audit
 from app.storage.crypto import EncryptionNotConfigured, master_key
 
-AUDIT_RETENTION_SQL = "now() - interval '12 months'"
 USED_TOKEN_GRACE = timedelta(days=1)
 ORPHAN_FILE_GRACE = timedelta(hours=1)
 logger = logging.getLogger("talentflow.worker")
@@ -71,19 +77,26 @@ def sweep_orphan_files(session: Session, now: datetime) -> int:
     return removed
 
 
-def run_once(session: Session, now: datetime | None = None) -> dict[str, int]:
+def run_once(session: Session, now: datetime | None = None, settings: Settings | None = None) -> dict[str, int]:
     now = now or utcnow()
-    counts = {
+    settings = settings or get_settings()
+    counts = retention.run(session, settings, now)
+    counts |= {
         "expired_imports": matching.expire_imported(session, now),
         "expired_reports": reports.expire(session, now),
         "notifications": notifications.expire(session, now),
         "sessions": session.execute(delete(AuthSession).where(or_(AuthSession.expires_at <= now, AuthSession.last_seen_at <= now - SESSION_IDLE)).execution_options(synchronize_session=False)).rowcount,
         "email_tokens": session.execute(delete(EmailToken).where(or_(EmailToken.expires_at <= now, EmailToken.used_at <= now - USED_TOKEN_GRACE)).execution_options(synchronize_session=False)).rowcount,
-        # The database clock and interval, exactly as the append-only trigger checks them.
-        "audit_log": session.execute(delete(AuditLog).where(AuditLog.at < literal_column(AUDIT_RETENTION_SQL)).execution_options(synchronize_session=False)).rowcount,
+        # The database clock and interval, exactly as the append-only trigger checks them; the
+        # application role cannot delete audit entries itself (migration 0007).
+        "audit_log": session.scalar(text("SELECT audit_log_purge()")),
     }
     session.commit()
     counts["orphan_files"] = sweep_orphan_files(session, now)
+    purged = {name: count for name, count in counts.items() if count}
+    if purged:
+        audit(session, settings, "retention.purged", **purged)
+        session.commit()
     return counts
 
 
@@ -112,7 +125,7 @@ def main() -> None:
     next_retention = 0.0
     while not stop.is_set():
         try:
-            with Session(get_engine()) as session:
+            with rls.system_session(Session(get_engine())) as session:
                 if time.monotonic() >= next_retention:
                     logger.info("retention pass: %s", run_once(session))
                     next_retention = time.monotonic() + interval
