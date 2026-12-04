@@ -2,7 +2,7 @@
 
 Assistant de recrutement local-first fondé sur les preuves documentaires, la revue humaine et la traçabilité.
 React 19 / TypeScript / Vite → FastAPI / Pydantic → services déterministes (PyMuPDF, analyse d'offre FR/EN,
-comparaison par preuves) + orchestration LangGraph locale avec interrupt/resume (Phase 5). Dernier jalon : `v0.12.0` (découverte, recommandations, notifications).
+comparaison par preuves) + orchestration LangGraph locale avec interrupt/resume (Phase 5). Dernier jalon : `v1.0.0-rc.1` (pré-version : fonctionnellement complète, non validée juridiquement, sans test d'intrusion).
 Plateforme v1 en cours ([docs/V1_DESIGN.md](docs/V1_DESIGN.md), décisions §11) : la phase 6 (`v0.8.0`) rend
 **PostgreSQL obligatoire** (SQLAlchemy 2 + Alembic) et ajoute les comptes à rôle sous `/api/v2` ([docs/accounts_phase6.md](docs/accounts_phase6.md)) ;
 la phase 7 (`v0.9.0`) ajoute l'espace candidat : CV versionnés **chiffrés**, offres, couverture et écarts
@@ -13,8 +13,7 @@ motivée ([docs/recruiter_space_phase8.md](docs/recruiter_space_phase8.md)) ; la
 rendu par le worker et la revue LangGraph **persistée** par correspondance ([docs/pipeline_phase9.md](docs/pipeline_phase9.md)) ;
 la phase 10 (`v0.12.0`) ajoute les **recommandations** (offres publiques triées par critères non couverts,
 avec chiffres et preuves), la **découverte anonyme** des candidat·es qui ont activé la visibilité et les **notifications dans
-l'application**, sur accord explicite et sans e-mail ([docs/discovery_phase10.md](docs/discovery_phase10.md)) ; la phase 11 (`1.0.0-rc.1`,
-branche `feat/v1-phase11`) ajoute l'**arabe RTL**, le **second facteur obligatoire des recruteurs**, la **rétention automatisée**, la **RLS
+l'application**, sur accord explicite et sans e-mail ([docs/discovery_phase10.md](docs/discovery_phase10.md)) ; la phase 11 (`v1.0.0-rc.1`) ajoute l'**arabe RTL**, le **second facteur obligatoire des recruteurs**, la **rétention automatisée**, la **RLS
 PostgreSQL**, la CSP stricte, la CI de sécurité et les **sauvegardes chiffrées** ([docs/security_compliance_phase11.md](docs/security_compliance_phase11.md)).
 Rien n'est validé juridiquement : points à trancher dans [docs/LEGAL_REVIEW.md](docs/LEGAL_REVIEW.md).
 `/api/v1` reste la démo publique, sans compte.
