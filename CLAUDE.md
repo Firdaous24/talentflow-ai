@@ -78,6 +78,23 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 - `ops/backup.sh <dossier>` et `ops/restore-drill.sh <fichier.tfbak>` (clé `TALENTFLOW_BACKUP_KEY` dans l'environnement de l'appelant, jamais dans `.env`) ;
   l'exercice restaure dans une base temporaire `talentflow_restore_drill`, jamais dans la base active. Procédure : [docs/BACKUP_RUNBOOK.md](docs/BACKUP_RUNBOOK.md).
 
+### Mise à jour des dépendances (manuelle, rien n'est automatisé)
+- Politique (`.github/dependabot.yml`) : aucune montée majeure ; Python 3.11 et Node 22 épinglés dans les images ; FastAPI (0.x) sans
+  montée mineure ; mineures et correctifs groupés par écosystème, une fois par mois. Une PR Dependabot ne se fusionne pas telle quelle :
+  elle ne met pas à jour `backend/requirements.lock` et peut séparer des paquets couplés (`react`/`react-dom`).
+- **Une seule branche** (`chore/deps-…`) depuis `main` pour toutes les montées retenues.
+- Backend : changer les épingles de `requirements.txt`, puis régénérer le verrou **dans l'image de base exacte** du `backend/Dockerfile`
+  (même digest). Retirer des contraintes les seuls paquets montés (et ceux qu'ils épinglent, ex. `pydantic_core`), **garder toutes les
+  autres contraintes**, résoudre puis reporter seulement les lignes changées dans `requirements.lock` (l'ensemble des paquets doit rester
+  identique). Jamais de `pip freeze` du venv Windows. Exemple : `MSYS_NO_PATHCONV=1 docker run --rm -v <dossier>:/lock python:3.11.…@sha256:… sh -c
+  "python -m pip install --only-binary=:all: -r /lock/requirements.txt -c /lock/constraints.txt && python -m pip check && python -m pip freeze > /lock/freeze.txt"`.
+  Aligner ensuite le venv local sur les mêmes versions.
+- Frontend : `npm install --save-exact <paquet>@<version>` (paquets couplés ensemble) ; vérifier que `package-lock.json` ne change que
+  pour eux ; `npm audit --audit-level=high`.
+- **Tests complets** avant de pousser : ruff, pytest (avec `TEST_DATABASE_URL` et la restauration réelle), ESLint, tsc, vitest, build,
+  pile reconstruite avec `compose.e2e.yaml` et les 17 E2E. Une montée qui casse est retirée, avec la raison dans le commit.
+- PR, CI verte, fusion avec un commit de fusion ; les PR Dependabot remplacées sont fermées en renvoyant vers elle.
+
 ## CI
 - `.github/workflows/ci.yml` (push sur toute branche et PR sur `main`) : backend (service Postgres jetable, ruff, migrations
   réversibles, pytest avec `REQUIRE_DATABASE_TESTS=1`, install contrainte par `requirements.lock`), frontend (Node 22 : lint, tsc, vitest, build), compose (`config --quiet` avec un `.env`
