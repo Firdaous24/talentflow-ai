@@ -23,17 +23,23 @@ async function documentDirection(page) {
   return page.evaluate(() => [document.documentElement.lang, document.documentElement.dir]);
 }
 
-/** Directional icons are mirrored in RTL; the logo and any other icon are not. */
+/** Directional icons are mirrored in RTL; the logo and any other icon are not. Read again for up to
+ * 2 s, so that a re-render in progress (language switch, fonts) is not taken for the final state. */
 async function checkIcons(page) {
-  const icons = await page.evaluate(() => Array.from(document.querySelectorAll("svg")).map((svg) => ({
-    directional: /lucide-(arrow|chevron)-(left|right)|lucide-arrow-up-right|lucide-log-(in|out)/.test(svg.getAttribute("class") ?? ""),
-    brand: Boolean(svg.closest(".brand, .brand-mark, [class*='logo']")),
-    flipped: getComputedStyle(svg).transform.startsWith("matrix(-1"),
-  })));
-  for (const icon of icons) {
-    if (icon.brand) assert.equal(icon.flipped, false, "the logo is never mirrored");
-    else assert.equal(icon.flipped, icon.directional, "only directional icons are mirrored");
+  let icons = [];
+  let wrong = [];
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    icons = await page.evaluate(() => Array.from(document.querySelectorAll("svg")).map((svg) => ({
+      name: svg.getAttribute("class") ?? "",
+      directional: /lucide-(arrow|chevron)-(left|right)|lucide-arrow-up-right|lucide-log-(in|out)/.test(svg.getAttribute("class") ?? ""),
+      brand: Boolean(svg.closest(".brand, .brand-mark, [class*='logo']")),
+      transform: getComputedStyle(svg).transform,
+    })));
+    wrong = icons.filter((icon) => icon.transform.startsWith("matrix(-1") !== (icon.directional && !icon.brand));
+    if (wrong.length === 0) break;
+    await page.waitForTimeout(200);
   }
+  assert.deepEqual(wrong.map((icon) => `${icon.name} (${icon.transform})`), [], "only directional icons are mirrored, never the logo");
   mirrored += icons.filter((icon) => icon.directional).length;
 }
 
