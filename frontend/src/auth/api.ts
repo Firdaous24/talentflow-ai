@@ -8,7 +8,10 @@ import { API_BASE_URL } from "../api";
 export type Role = "candidate" | "recruiter" | "admin";
 export type Locale = "fr" | "en" | "ar";
 export interface OrganizationSummary { id: string; name: string; org_role: "owner" | "member" }
-export interface Account { id: string; email: string; role: Role; locale: Locale; email_verified: boolean; created_at: string; organizations: OrganizationSummary[] }
+/** Second factor (phase 11): mandatory for recruiters, confirmed once per session. */
+export interface MfaState { required: boolean; enabled: boolean; verified: boolean }
+export interface Account { id: string; email: string; role: Role; locale: Locale; email_verified: boolean; created_at: string; organizations: OrganizationSummary[]; mfa: MfaState }
+export interface MfaSetup { secret: string; otpauth_uri: string }
 export interface Organization extends OrganizationSummary { created_at: string; member_count: number }
 export type ConsentPurpose = "processing" | "recruiter_visibility" | "model_assistance" | "marketing" | "notifications";
 export interface ConsentState { purpose: ConsentPurpose; granted: boolean; policy_version: string | null; granted_at: string | null }
@@ -123,6 +126,18 @@ export const authApi = {
     } finally {
       resetCsrf();
     }
+  },
+  mfaSetup: () => call<MfaSetup>("POST", "/api/v2/auth/mfa/setup"),
+  /** Turns the second factor on; the session is rotated, so the CSRF token changes too. */
+  async mfaEnable(code: string): Promise<{ account: Account; recoveryCodes: string[] }> {
+    const data = await call<{ account: Account; csrf_token: string; recovery_codes: string[] }>("POST", "/api/v2/auth/mfa/enable", { code });
+    csrfToken = data.csrf_token;
+    return { account: data.account, recoveryCodes: data.recovery_codes };
+  },
+  async mfaVerify(code: string): Promise<Account> {
+    const data = await call<{ account: Account; csrf_token: string }>("POST", "/api/v2/auth/mfa/verify", { code });
+    csrfToken = data.csrf_token;
+    return data.account;
   },
   forgotPassword: (email: string) => call("POST", "/api/v2/auth/password/forgot", { email }),
   resetPassword: (token: string, password: string) => call("POST", "/api/v2/auth/password/reset", { token, password }),

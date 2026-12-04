@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DragEvent, FormEvent, KeyboardEvent } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -37,14 +37,16 @@ export function JobTabs({ jobId }: { jobId: string }) {
   );
 }
 
-function countsText(t: TFunction, card: PipelineCard): string {
-  if (!card.counts) return t("recruiter.pipeline.computing");
+/** Each count stays on one line with its label (a narrow card wraps between counts, never inside one). */
+function Counts({ t, card }: { t: TFunction; card: PipelineCard }) {
+  if (!card.counts) return <>{t("recruiter.pipeline.computing")}</>;
   const c = card.counts;
-  return [
+  const parts = [
     `${c.required_documented}/${c.required_total} ${t("recruiter.ranking.required")}`,
     `${c.preferred_documented}/${c.preferred_total} ${t("recruiter.ranking.preferred")}`,
     `${c.needs_review} ${t("recruiter.ranking.needsReview")}`,
-  ].join(" · ");
+  ];
+  return <>{parts.map((part, index) => <Fragment key={part}>{index > 0 && " · "}<span>{part}</span></Fragment>)}</>;
 }
 
 function MoveMenu({ card, current, stages, onMove, buttonRef }: { card: PipelineCard; current: Stage; stages: Stage[]; onMove: (target: Stage) => void; buttonRef: (node: HTMLButtonElement | null) => void }) {
@@ -179,7 +181,7 @@ function Card({ org, jobId, card, stage, stages, onMove, onDragStart, onDragEnd,
         <GripVertical size={15} aria-hidden="true" className="kanban-grip" />
         <strong className="ranking-alias">{alias}</strong>
       </div>
-      <p className="kanban-counts">{countsText(t, card)}</p>
+      <p className="kanban-counts"><Counts t={t} card={card} /></p>
       <div className="ranking-badges kanban-badges">
         <Badge tone="neutral">{t(`recruiter.ranking.source.${card.source}`)}</Badge>
         {card.identity_revealed && <Badge tone="violet">{t("recruiter.ranking.revealed")}</Badge>}
