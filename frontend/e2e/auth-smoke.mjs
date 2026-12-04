@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { completeSecondFactor } from "./mfa.mjs";
 
 // Accounts against the real stack (nginx -> FastAPI -> PostgreSQL, e-mails in
 // Mailpit): sign-up with a role choice, e-mail verification, sign-in, sign-out,
@@ -141,6 +142,10 @@ try {
   await page.getByRole("button", { name: "Confirm my address", exact: true }).click();
   await page.getByText("Address confirmed. You can now sign in.", { exact: true }).waitFor();
   await signIn(recruiter, "Sign in");
+  // Phase 11: nothing of the recruiter space is reachable before the second factor.
+  await page.getByRole("heading", { level: 1, name: "Two-factor authentication", exact: true }).waitFor();
+  assert.equal(await status("/api/v2/orgs"), 403, "no recruiter data before the second factor");
+  await completeSecondFactor(page, recruiter, "en");
   await page.getByText("Recruiter space", { exact: true }).waitFor();
   assert.equal(await status("/api/v2/candidate/overview"), 403, "recruiters cannot use candidate routes");
   await page.getByLabel("Organization name", { exact: true }).fill("Fictional Hiring Co");
@@ -153,6 +158,7 @@ try {
   assert.equal(await status("/api/v2/orgs"), 401);
   // Clean up: the fictional recruiter and its organization are deleted, like every other test account.
   await signIn(recruiter, "Sign in");
+  await completeSecondFactor(page, recruiter, "en");
   await page.getByText("Recruiter space", { exact: true }).waitFor();
   const recruiterZone = page.locator("section", { has: page.getByRole("heading", { name: "Delete my account" }) });
   await recruiterZone.getByLabel("Current password", { exact: true }).fill(password);
