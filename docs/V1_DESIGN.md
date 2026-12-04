@@ -686,6 +686,9 @@ Chaque phase est livrable et testable seule. Elle se termine par un tag, une CI 
   - interface arabe RTL sans débordement ;
   - aucun constat critique ou élevé ouvert du test d'intrusion.
 - **Tests** : rétention (horloge simulée), RLS, E2E en locale `ar` (RTL), tests d'accessibilité automatisés (axe) sur tous les écrans.
+- **État (2026-12-04, branche `feat/v1-phase11`, `1.0.0-rc.1`)** : tout le périmètre technique est livré.
+  - Livré : arabe et RTL, second facteur obligatoire pour les recruteurs, rétention automatisée, RLS, CSP stricte, CI de sécurité, sauvegardes chiffrées et restauration testée, axe sur tous les écrans ([security_compliance_phase11.md](security_compliance_phase11.md)).
+  - Restent ouverts deux critères qui ne dépendent pas du code : la **validation juridique** (points à trancher dans [LEGAL_REVIEW.md](LEGAL_REVIEW.md), rien n'est présenté comme validé) et le **test d'intrusion externe** (périmètre : [compliance/PENTEST_SCOPE.md](compliance/PENTEST_SCOPE.md)). La version `1.0.0` attend ces deux points.
 
 ---
 

@@ -1,9 +1,61 @@
 # Changelog
 
 Detailed delivery history and the validation recorded at each milestone. The [README](../README.md) describes the current state.
-Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space), `v0.10.0` (recruiter space) and `v0.11.0` (pipeline, comparison and reports).
+Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space), `v0.10.0` (recruiter space) `v0.11.0` (pipeline, comparison and reports) and `v0.12.0` (discovery, recommendations and notifications).
 
-## Discovery, recommendations and notifications — v0.12.0 (phase 10, branch `feat/v1-phase10`, not merged)
+## Compliance, hardening and Arabic — v1.0.0-rc.1 (phase 11, branch `feat/v1-phase11`, not merged)
+
+Sixth phase of the v1 platform. Details: [security_compliance_phase11.md](security_compliance_phase11.md). Two acceptance criteria do not depend on the code and stay open: the legal validation ([LEGAL_REVIEW.md](LEGAL_REVIEW.md), nothing is presented as validated) and an external penetration test ([compliance/PENTEST_SCOPE.md](compliance/PENTEST_SCOPE.md)). Hence a release candidate, not `1.0.0`.
+
+- **Arabic, right to left:**
+  - a complete Modern Standard Arabic translation (`ar.ts`), typed key for key against `fr.ts`, with the six plural forms;
+  - `<html lang="ar" dir="rtl">` set before the first paint;
+  - logical CSS properties throughout (`scripts/logical-css.mjs --check`);
+  - directional icons mirrored, never the logo or CV and job excerpts; user content isolated with `<bdi>` or `dir="auto"`;
+  - Western digits and offsets;
+  - self-hosted IBM Plex Sans Arabic and Noto Naskh Arabic;
+  - Arabic e-mails;
+  - the demo workbench stays English, left to right.
+- **Second factor for recruiters (D11):**
+  - TOTP per RFC 6238, standard library only;
+  - every data route answers `mfa_required` until the factor is confirmed for the session;
+  - enrolment on first sign-in, with a sealed secret;
+  - replay refused, ten single-use recovery codes stored as keyed hashes;
+  - failures rate limited, session rotated on confirmation;
+  - audited without codes.
+- **Automated retention (§5.4):**
+  - a notice e-mail at 11 months of inactivity, then complete deletion at 12 months, never sooner than 30 days after the notice; signing in cancels it;
+  - offers closed for 6 months are deleted with everything attached;
+  - a `retention.purged` audit entry (counts only) per pass that purged something;
+  - account erasure is shared with `DELETE /me`.
+- **PostgreSQL row-level security (migration `0007`):**
+  - the application runs as `talentflow_app`, with 16 tables under policies;
+  - transaction-local context: membership is checked by the database itself, and `app.org_id` only narrows;
+  - explicit system scope for the worker and the designed cross-tenant steps;
+  - the audit log is append-only for the application role.
+- **Strict CSP:**
+  - pages: no inline script or style, plus `Cross-Origin-Resource-Policy`;
+  - API responses: deny-all `Content-Security-Policy`.
+- **Security CI:**
+  - `pip-audit` on the lock, `npm audit --audit-level=high`, and `gitleaks` on the whole history (pinned image, redacted, known false positives ignored by fingerprint);
+  - Dependabot;
+  - dependency fixes: `react-router-dom` 7.18.7, Tailwind 4.3.5, `certifi`, `opentelemetry-api`.
+- **Encrypted backups:**
+  - streaming AES-256-GCM in chunks under `TALENTFLOW_BACKUP_KEY`, separate from the data key;
+  - `ops/backup.sh` and `ops/restore-drill.sh`, documented in [BACKUP_RUNBOOK.md](BACKUP_RUNBOOK.md);
+  - a real `pg_dump` → encrypt → decrypt → `pg_restore` test in pytest, mandatory in CI, plus a drill on the Compose stack.
+- **Accessibility:** axe-core with the WCAG 2.2 A and AA rules on every screen (public, candidate, recruiter, second factor and demo), in French and Arabic, light and dark: 120 screens, no violation.
+- **Compliance drafts:** a DPIA, a processing register, the elements of the CNDP file, the penetration test scope, and a 36-point legal review.
+
+Actual validation:
+- **1224 backend tests** (PostgreSQL and RLS included, real restore);
+- **139 frontend tests**;
+- ruff, ESLint, strict TypeScript, `logical-css --check`;
+- migrations `upgrade`/`downgrade`/`upgrade` + `alembic check`;
+- **seventeen real-API Chromium workflows**: the fifteen existing ones, recruiters now confirming the second factor, plus `rtl-smoke.mjs` and `a11y-smoke.mjs`;
+- twenty Arabic captures (light and dark, desktop and phone).
+
+## Discovery, recommendations and notifications — v0.12.0 (phase 10, merged and tagged)
 
 Fifth phase of the v1 platform. Details: [discovery_phase10.md](discovery_phase10.md).
 
