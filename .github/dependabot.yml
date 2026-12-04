@@ -1,24 +1,62 @@
-# Phase 11 (design §6): weekly update proposals for every dependency source. Dependabot reads
-# this file from the default branch only; each proposal goes through the full CI.
+# Dependency update proposals (phase 11, policy of 2026-12-04). Dependabot reads this file from
+# the default branch only; each proposal goes through the full CI.
+# Until 1.0.0 final, versions stay pinned: no major update anywhere, Python 3.11 and Node 22 in
+# the images, FastAPI (still 0.x) without minor updates. Minor and patch updates come together,
+# one pull request per ecosystem, once a month.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /backend
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # FastAPI is 0.x: a minor update may break the API.
+      - dependency-name: fastapi
+        update-types: ["version-update:semver-minor"]
+    groups:
+      pip-minor-and-patch:
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm-minor-and-patch:
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: docker
     directories:
       - /backend
       - /frontend
     schedule:
-      interval: weekly
+      interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Pinned runtimes: Python 3.11 (backend) and Node 22 LTS (frontend, same as the local Node).
+      - dependency-name: python
+        versions: ["< 3.11", ">= 3.12"]
+      - dependency-name: node
+        versions: ["< 22", ">= 23"]
+    groups:
+      docker-minor-and-patch:
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions-minor-and-patch:
+        update-types: ["minor", "patch"]
