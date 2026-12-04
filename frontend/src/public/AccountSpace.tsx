@@ -11,6 +11,7 @@ import { intlLocale, setLanguage } from "../i18n";
 import { CandidateHome, CandidateNav, DataPanel } from "./candidate/Home";
 import { NotificationBell } from "./NotificationBell";
 import { Field, Notice, PasswordField, useDocumentTitle, useErrorText } from "./shared";
+import { SecondFactor } from "./SecondFactor";
 import "./candidate/candidate.css";
 
 type Failure = { text: string; tone: "warning" | "error" } | null;
@@ -267,7 +268,8 @@ export function AccountSpace() {
   const [consents, setConsents] = useState<Consents | null>(null);
   const [failure, setFailure] = useState<Failure>(null);
   useDocumentTitle(t("account.title"));
-  const authenticated = state.status === "authenticated";
+  // Phase 11: a recruiter session reaches nothing before its second factor is confirmed.
+  const authenticated = state.status === "authenticated" && !(state.account.mfa?.required && !state.account.mfa.verified);
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
@@ -288,6 +290,24 @@ export function AccountSpace() {
 
   async function signOut() {
     await logout().catch(() => undefined);
+  }
+
+  if (account.mfa?.required && !account.mfa.verified) {
+    return (
+      <div className="account-page">
+        <div className="page-heading account-heading">
+          <div>
+            <span className="eyebrow">{t(`account.eyebrow.${account.role}`)}</span>
+            <h1>{t("mfa.title")}</h1>
+            <p>{t("account.signedInAs", { email: account.email })}</p>
+          </div>
+          <div className="account-actions">
+            <button type="button" className="button secondary" onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{t("account.logout")}</button>
+          </div>
+        </div>
+        <SecondFactor account={account} onVerified={setAccount} />
+      </div>
+    );
   }
 
   return (
