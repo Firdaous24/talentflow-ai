@@ -54,7 +54,7 @@ export function OffsetBadge({ start, end }: { start?: number; end?: number }) {
 /** A passage: dimmed neighbouring lines, then the line with its exact span highlighted. */
 export function Passage({ parts, children }: { parts?: PassageParts; children: ReactNode }) {
   return (
-    <div className="evidence-passage">
+    <div className="evidence-passage" dir="auto">
       {parts?.previous && <p className="evidence-context">{parts.previous}</p>}
       <div className="evidence-line">
         {parts?.before && <span className="evidence-context">{parts.before}</span>}

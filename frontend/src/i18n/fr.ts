@@ -1,11 +1,11 @@
-/** French: the default language of the public pages and account spaces (design §7.4). */
+/** French: the default language of the public pages and account spaces (design §7.4); en.ts and ar.ts mirror it key for key. */
 export const fr = {
   common: {
     brandTagline: "Recrutement fondé sur les preuves",
     demoBanner: "Version de démonstration",
     demoBannerDetail: "Données fictives ou utilisateurs invités uniquement. Service destiné aux utilisateurs situés au Maroc.",
     nav: { label: "Navigation publique", demo: "Essayer la démo", login: "Se connecter", register: "Créer un compte", account: "Mon espace", home: "Accueil TalentFlow AI" },
-    language: { label: "Langue", fr: "Français", en: "English", switchTo: "Passer en {{language}}" },
+    language: { label: "Langue", fr: "Français", en: "English", ar: "العربية", switchTo: "Passer en {{language}}" },
     theme: { toDark: "Passer au thème sombre", toLight: "Passer au thème clair" },
     footer: { market: "Service de démonstration destiné aux utilisateurs situés au Maroc (loi 09-08). Non proposé dans l'Union européenne.", terms: "Conditions d'utilisation", privacy: "Confidentialité", legal: "Pages légales" },
     errors: {
@@ -135,7 +135,7 @@ export const fr = {
       members_other: "{{count}} membres",
       owner: "Propriétaire",
       member: "Membre",
-      next: "Les offres, l'import de CV et le classement anonyme arrivent dans les prochaines versions.",
+      next: "Les offres, l'import de CV et le classement anonyme sont dans l'onglet «\u00a0Offres\u00a0».",
     },
     consentsTitle: "Consentements",
     consentsLead: "Chaque finalité est séparée, datée et versionnée. Retirer un consentement prend effet immédiatement.",
@@ -715,6 +715,35 @@ export const fr = {
       consent_required: "Activez d'abord « Visibilité auprès des recruteurs » dans l'aperçu.",
       cv_review_required: "Confirmez d'abord la version actuelle de votre CV.",
       already_applied: "Vous avez déjà postulé à cette offre.",
+    },
+  },
+  mfa: {
+    title: "Double authentification",
+    eyebrow: "Sécurité du compte recruteur",
+    lead: "Les comptes recruteurs ont accès à des CV : un second facteur est demandé à chaque connexion.",
+    enroll: {
+      heading: "Configurer votre application d'authentification",
+      body: "Utilisez une application à codes temporaires (TOTP), par exemple FreeOTP, Aegis, Google Authenticator ou Microsoft Authenticator.",
+      start: "Générer ma clé",
+      stepKey: "1. Ajoutez cette clé dans l'application (saisie manuelle, type « basé sur le temps »).",
+      keyLabel: "Clé secrète",
+      openApp: "Ouvrir dans l'application d'authentification",
+      stepCode: "2. Saisissez le code à 6 chiffres affiché par l'application.",
+      submit: "Activer la double authentification",
+    },
+    verify: {
+      heading: "Confirmez votre connexion",
+      body: "Saisissez le code à 6 chiffres de votre application d'authentification, ou l'un de vos codes de récupération.",
+      submit: "Vérifier",
+    },
+    codeLabel: "Code",
+    codeHint: "6 chiffres, ou un code de récupération (xxxxx-xxxxx).",
+    invalid: "Ce code n'est pas valide. Vérifiez l'heure de votre appareil, puis réessayez.",
+    recovery: {
+      heading: "Vos codes de récupération",
+      body: "Chaque code permet une seule connexion si vous perdez votre appareil. Ils ne seront plus affichés : conservez-les hors de cet ordinateur.",
+      listLabel: "Codes de récupération",
+      done: "J'ai conservé mes codes",
     },
   },
   legal: {

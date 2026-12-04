@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { completeSecondFactor } from "./mfa.mjs";
 
 // Recruiter space against the real stack (nginx -> FastAPI -> PostgreSQL, worker
 // queue, e-mails in Mailpit): organization, offer and criteria, bulk import of 10
@@ -73,7 +74,7 @@ async function signUp(page, role, email) {
   await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
   await page.getByLabel("Mot de passe", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await page.getByRole("heading", { level: 1, name: "Bonjour", exact: true }).waitFor();
+  await completeSecondFactor(page, email);
 }
 
 const text = async (locator) => (await locator.textContent()).replace(/\s+/g, " ").trim();
@@ -95,6 +96,8 @@ async function waitForRanking(page, predicate) {
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const section = page.getByRole("region", { name: "Classement anonyme" });
     await section.waitFor();
+    // The ranking is fetched once the section is shown: read it only when loaded (no skeleton).
+    await section.locator(".skeleton").first().waitFor({ state: "detached" });
     if ((await section.getByText(/en cours de calcul/).count()) === 0) {
       const rows = await rankedRows(page);
       if (predicate(rows)) return rows;

@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
+import { completeSecondFactor } from "./mfa.mjs";
 
 // Review captures of the phase 10 screens, light and dark, in French: a candidate's
 // recommendations (ordered by documented counts, ties grouped) and the evidence of one,
@@ -69,7 +70,7 @@ async function signUp(page, role, email) {
   await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
   await page.getByLabel("Mot de passe", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await page.getByRole("heading", { level: 1, name: "Bonjour" }).waitFor();
+  await completeSecondFactor(page, email);
 }
 
 async function notificationsOn(page) {

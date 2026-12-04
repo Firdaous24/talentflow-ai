@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { chromium } from "playwright";
+import { completeSecondFactor } from "./mfa.mjs";
 
 // Phase 9 against the real stack (nginx -> FastAPI -> PostgreSQL, worker, Mailpit):
 // Kanban moves by drag and drop AND by keyboard only, recorded history, no e-mail
@@ -155,6 +156,7 @@ try {
   await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
   await page.getByLabel("Mot de passe", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  await completeSecondFactor(page, email);
   await page.getByLabel("Nom de l'organisation", { exact: true }).fill(`Fictional Pipeline Co ${run}`);
   await page.getByRole("button", { name: "Créer l'organisation", exact: true }).click();
   await page.getByRole("list", { name: "Organisation" }).getByText(`Fictional Pipeline Co ${run}`, { exact: true }).waitFor();

@@ -1,5 +1,6 @@
 import { Navigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { intlLocale } from "../i18n";
 import { useDocumentTitle } from "./shared";
 
 const POLICY_DATE = "2026-11-27";
@@ -12,7 +13,7 @@ export function Legal() {
   useDocumentTitle(title || "TalentFlow AI");
   if (!known) return <Navigate to="/legal/terms" replace />;
   const sections = t(`legal.${page}`, { returnObjects: true }) as { title: string; body: string }[];
-  const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" }).format(new Date(`${POLICY_DATE}T12:00:00Z`));
+  const date = new Intl.DateTimeFormat(intlLocale(i18n.language), { dateStyle: "long" }).format(new Date(`${POLICY_DATE}T12:00:00Z`));
   return (
     <article className="auth-page wide legal">
       <div className="auth-heading">

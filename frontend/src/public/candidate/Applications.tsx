@@ -55,8 +55,8 @@ export function PublicOffers() {
           <ul className="offer-list" aria-label={t("applications.publicTitle")}>
             {jobs.map((job) => (
               <li key={job.id}>
-                <strong>{job.title || t("candidate.offers.untitled")}</strong>
-                <span className="subtle">{job.organization} · {t("applications.criteria", { count: job.requirement_count })}</span>
+                <strong><bdi>{job.title || t("candidate.offers.untitled")}</bdi></strong>
+                <span className="subtle"><bdi>{job.organization}</bdi> · {t("applications.criteria", { count: job.requirement_count })}</span>
                 <Link to={`/account/recommendations/${job.id}`} aria-label={`${t("applications.coverage")} · ${job.title ?? ""} · ${job.organization}`}>{t("applications.coverage")}</Link>
                 {job.applied ? (
                   <StatusPill status="documented">{t("applications.applied")}</StatusPill>
@@ -78,8 +78,8 @@ export function PublicOffers() {
           <ul className="offer-list" aria-label={t("applications.mineTitle")}>
             {applications.map((application) => (
               <li key={application.id}>
-                <strong>{application.job_title || t("candidate.offers.untitled")}</strong>
-                <span className="subtle">{application.organization} · {formatDate(application.created_at, i18n.language)}</span>
+                <strong><bdi>{application.job_title || t("candidate.offers.untitled")}</bdi></strong>
+                <span className="subtle"><bdi>{application.organization}</bdi> · {formatDate(application.created_at, i18n.language)}</span>
                 <span className="version-main">
                   {application.source !== "application" && <Badge tone="violet">{t(`applications.source.${application.source}`)}</Badge>}
                   <Badge tone={application.visible_to_recruiters ? "green" : "neutral"}>{application.visible_to_recruiters ? t("applications.visible") : t("applications.hidden")}</Badge>

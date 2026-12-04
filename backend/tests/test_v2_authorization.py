@@ -30,6 +30,10 @@ POLICY = {
     ("POST", "/api/v2/auth/password/forgot"): "public",
     ("POST", "/api/v2/auth/password/reset"): "public",
     ("POST", "/api/v2/auth/logout"): "authenticated",
+    # Phase 11: the recruiter second factor, reachable before it is confirmed for the session.
+    ("POST", "/api/v2/auth/mfa/setup"): "recruiter",
+    ("POST", "/api/v2/auth/mfa/enable"): "recruiter",
+    ("POST", "/api/v2/auth/mfa/verify"): "recruiter",
     ("GET", "/api/v2/auth/me"): "authenticated",
     ("PATCH", "/api/v2/me"): "authenticated",
     ("DELETE", "/api/v2/me"): "authenticated",
@@ -142,6 +146,13 @@ BODIES = {
     ("POST", "/api/v2/auth/verify-email/resend"): {"email": "matrix@example.com"},
     ("POST", "/api/v2/auth/password/forgot"): {"email": "matrix@example.com"},
     ("POST", "/api/v2/auth/password/reset"): {"token": "A" * 43, "password": "matrix password 1"},
+    ("POST", "/api/v2/auth/mfa/enable"): {"code": "000000"},
+    ("POST", "/api/v2/auth/mfa/verify"): {"code": "000000"},
+}
+# Reachable by a recruiter whose session still waits for the second factor (phase 11).
+BEFORE_SECOND_FACTOR = {
+    ("POST", "/api/v2/auth/logout"), ("GET", "/api/v2/auth/me"),
+    ("POST", "/api/v2/auth/mfa/setup"), ("POST", "/api/v2/auth/mfa/enable"), ("POST", "/api/v2/auth/mfa/verify"),
 }
 SAFE = {"GET", "HEAD", "OPTIONS"}
 
@@ -202,6 +213,17 @@ def test_unsafe_operations_without_csrf_get_403(v2_client, method, path, signed_
     response = call(v2_client, method, path, csrf=False)
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "csrf_failed"
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(key for key, kind in POLICY.items() if kind != "public" and key not in BEFORE_SECOND_FACTOR))
+def test_recruiter_sessions_without_the_second_factor_get_403(v2_client, method, path):
+    from v2_helpers import login
+
+    sign_up(v2_client, "pending@example.com", "recruiter")
+    assert unsafe(v2_client, "POST", "/api/v2/auth/logout").status_code == 204
+    assert login(v2_client, "pending@example.com", second_factor=False).json()["account"]["mfa"] == {"required": True, "enabled": True, "verified": False}
+    response = call(v2_client, method, path)
+    assert (response.status_code, response.json()["detail"]["code"]) == (403, "mfa_required"), response.text
 
 
 @pytest.fixture

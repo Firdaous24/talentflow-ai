@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Link,
   NavLink,
@@ -38,6 +39,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { NotFound } from "./pages/NotFound";
 import { Settings } from "./pages/Settings";
 import { PublicApp, isPublicPath } from "./public/PublicApp";
+import { currentLanguage, direction } from "./i18n";
 
 const navigation: {
   path: string;
@@ -140,7 +142,7 @@ function Layout() {
           <div className="sidebar-footer">
             <span className="avatar small">TF</span>
             <div>
-              Portfolio workspace<small>TalentFlow AI · v0.12.0</small>
+              Portfolio workspace<small>TalentFlow AI · v1.0.0-rc.1</small>
             </div>
           </div>
         </div>
@@ -194,6 +196,15 @@ function Layout() {
 }
 export function App() {
   const { pathname } = useLocation();
+  const { i18n } = useTranslation();
+  const publicPage = isPublicPath(pathname);
+  // <html lang dir>: the chosen language on public pages and account spaces (Arabic is right
+  // to left); the demo workbench always stays English, left to right.
+  useEffect(() => {
+    const language = publicPage ? currentLanguage() : "en";
+    document.documentElement.lang = language;
+    document.documentElement.dir = direction(language);
+  }, [publicPage, i18n.language]);
   // Public and account pages have their own shell; the demo workbench keeps its
   // session providers mounted above both so navigating away loses nothing.
   return (
@@ -201,7 +212,7 @@ export function App() {
       <JobSessionProvider>
         <AgentSessionProvider>
           <ToastProvider>
-            {isPublicPath(pathname) ? <PublicApp /> : <Layout />}
+            {publicPage ? <PublicApp /> : <Layout />}
           </ToastProvider>
         </AgentSessionProvider>
       </JobSessionProvider>

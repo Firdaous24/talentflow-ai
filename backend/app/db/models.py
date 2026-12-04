@@ -36,7 +36,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 ROLES = ("candidate", "recruiter", "admin")
 SELF_SERVICE_ROLES = ("candidate", "recruiter")
-LOCALES = ("fr", "en")
+# Phase 11: Arabic interface and e-mails. Evidence reports stay in French or English (REPORT_LOCALES).
+LOCALES = ("fr", "en", "ar")
+REPORT_LOCALES = ("fr", "en")
 # Phase 10 adds `notifications`: the explicit, revocable opt-in to in-app notifications.
 CONSENT_PURPOSES = ("processing", "recruiter_visibility", "model_assistance", "marketing", "notifications")
 TOKEN_PURPOSES = ("verify_email", "reset_password")
@@ -105,6 +107,13 @@ class User(Timestamped, Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=utcnow)
+    # Phase 11: TOTP second factor, mandatory for recruiters. The secret is sealed with the
+    # master key; `mfa_last_step` refuses a code that was already used (replay).
+    mfa_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    mfa_last_step: Mapped[int | None] = mapped_column(BigInteger)
+    # Phase 11: the 30-day notice before an inactive candidate account is deleted (§5.4).
+    inactivity_notice_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     sessions: Mapped[list["AuthSession"]] = relationship(back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
     consents: Mapped[list["Consent"]] = relationship(back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
@@ -122,6 +131,8 @@ class AuthSession(Timestamped, Base):
     token_hash: Mapped[bytes] = mapped_column(LargeBinary(32), unique=True)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # Phase 11: set once the second factor was checked for this session (recruiters).
+    mfa_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="sessions")
 
@@ -443,7 +454,7 @@ class EvidenceReport(Base):
     __tablename__ = "evidence_reports"
     __table_args__ = (
         CheckConstraint(_in("status", REPORT_STATUSES), name="status"),
-        CheckConstraint(_in("locale", LOCALES), name="locale"),
+        CheckConstraint(_in("locale", REPORT_LOCALES), name="locale"),
         CheckConstraint("status <> 'ready' OR pdf_enc IS NOT NULL", name="ready_has_pdf"),
         Index("ix_evidence_reports_queue", "status", "created_at"),
     )
@@ -562,3 +573,16 @@ class Notification(Base):
     dedupe_key: Mapped[str] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow, index=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MfaRecoveryCode(Base):
+    """A single-use recovery code for the second factor (phase 11). Only its keyed hash is
+    stored; a used code is kept with `used_at` so that it can never be used again."""
+
+    __tablename__ = "mfa_recovery_codes"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[bytes] = mapped_column(LargeBinary(32), unique=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow)

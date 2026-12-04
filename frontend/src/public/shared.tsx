@@ -64,7 +64,7 @@ export function Field({ label, hint, error, id, ...input }: FieldProps) {
   return (
     <div className="auth-field">
       <label htmlFor={inputId}>{label}</label>
-      <input id={inputId} aria-invalid={error ? true : undefined} aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined} {...input} />
+      <input id={inputId} dir={input.type === "email" || input.type === "url" ? "ltr" : "auto"} aria-invalid={error ? true : undefined} aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined} {...input} />
       {hint && <p id={hintId} className="auth-hint">{hint}</p>}
       {error && <p id={errorId} className="auth-error">{error}</p>}
     </div>
@@ -83,6 +83,7 @@ export function PasswordField({ label, value, onChange, autoComplete, hint, erro
         <input
           id={id}
           type={visible ? "text" : "password"}
+          dir="ltr"
           value={value}
           autoComplete={autoComplete}
           maxLength={128}

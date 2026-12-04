@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { completeSecondFactor } from "./mfa.mjs";
 
 // Phase 10 against the real stack (nginx -> FastAPI -> PostgreSQL, worker, Mailpit):
 // recommendations ordered by what each offer leaves uncovered (never a proportion) with their evidence,
@@ -75,7 +76,7 @@ async function signUp(page, role, email) {
   await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
   await page.getByLabel("Mot de passe", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await page.getByRole("heading", { level: 1, name: "Bonjour", exact: true }).waitFor();
+  await completeSecondFactor(page, email);
 }
 
 async function confirmedCv(page, number, skills) {

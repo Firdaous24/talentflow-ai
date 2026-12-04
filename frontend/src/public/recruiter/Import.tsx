@@ -137,7 +137,7 @@ function Qualifications({ item }: { item: ReviewItem }) {
       {rows.map(([key, values]) => (
         <div key={key}>
           <dt>{t(`recruiter.review.${key}`)}</dt>
-          <dd>{values.filter(Boolean).join(", ") || t("recruiter.review.none")}</dd>
+          <dd dir="auto">{values.filter(Boolean).join(", ") || t("recruiter.review.none")}</dd>
         </div>
       ))}
     </dl>
@@ -172,7 +172,7 @@ function ReviewCard({ org, item, onDone }: { org: string; item: ReviewItem; onDo
       {item.warnings.length > 0 && (
         <details className="review-warnings">
           <summary>{t("recruiter.review.warnings")} ({item.warnings.length})</summary>
-          <ul>{item.warnings.map((warning, index) => <li key={index} lang="en">{warning}</li>)}</ul>
+          <ul>{item.warnings.map((warning, index) => <li key={index} lang="en" dir="ltr">{warning}</li>)}</ul>
         </details>
       )}
       <label className="check">

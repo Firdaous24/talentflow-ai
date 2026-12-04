@@ -19,7 +19,7 @@
   color: var(--text-muted);
 }
 .step-number {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-family: var(--font-display);
   font-size: var(--text-2xl);
   line-height: 1;
@@ -122,7 +122,7 @@
 }
 .success-bar {
   border: var(--rule) solid var(--documented-line);
-  border-left: 3px solid var(--documented-solid);
+  border-inline-start: 3px solid var(--documented-solid);
   border-radius: var(--radius-md);
   background: var(--documented-bg);
   color: var(--documented);
@@ -136,7 +136,7 @@
   border-color: var(--line);
 }
 .review-banner {
-  border-left: 3px solid var(--review-solid);
+  border-inline-start: 3px solid var(--review-solid);
 }
 .review-banner h2,
 .review-editor > h2 {
@@ -167,7 +167,7 @@
   font-size: var(--text-xs);
 }
 .review-field blockquote {
-  border-left: 2px solid var(--accent-line);
+  border-inline-start: 2px solid var(--accent-line);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: var(--surface-sunken);
   font-size: var(--text-sm);
@@ -274,7 +274,7 @@
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text);
-  text-align: right;
+  text-align: end;
   overflow-wrap: anywhere;
 }
 .segmented {
@@ -316,7 +316,7 @@
 }
 .job-comparison-availability {
   border: var(--rule) solid var(--line);
-  border-left: 3px solid var(--review-solid);
+  border-inline-start: 3px solid var(--review-solid);
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
 }
@@ -341,6 +341,56 @@
     gap: 2px;
   }
   .info-list dd {
-    text-align: left;
+    text-align: start;
   }
+}
+
+/* Second factor (phase 11): enrolment, recovery codes and verification. */
+.mfa-card {
+  max-inline-size: 40rem;
+  display: grid;
+  gap: var(--space-4);
+}
+.mfa-card .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.mfa-secret {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+.mfa-secret code,
+.mfa-recovery code {
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  unicode-bidi: isolate;
+}
+.mfa-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  letter-spacing: 0.12em;
+  max-inline-size: 16rem;
+}
+.mfa-recovery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-4);
+  list-style: none;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-md);
+}
+
+/* A count never wraps away from its label (narrow cards, Arabic included). */
+.kanban-counts > span {
+  white-space: nowrap;
 }
