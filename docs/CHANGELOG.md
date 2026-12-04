@@ -1,9 +1,9 @@
 # Changelog
 
 Detailed delivery history and the validation recorded at each milestone. The [README](../README.md) describes the current state.
-Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space), `v0.10.0` (recruiter space) `v0.11.0` (pipeline, comparison and reports) and `v0.12.0` (discovery, recommendations and notifications).
+Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space), `v0.10.0` (recruiter space) `v0.11.0` (pipeline, comparison and reports), `v0.12.0` (discovery, recommendations and notifications) and `v1.0.0-rc.1` (compliance, hardening and Arabic; release notes in [RELEASE_NOTES_1.0.0-rc.1.md](RELEASE_NOTES_1.0.0-rc.1.md)).
 
-## Compliance, hardening and Arabic — v1.0.0-rc.1 (phase 11, branch `feat/v1-phase11`, not merged)
+## Compliance, hardening and Arabic — v1.0.0-rc.1 (phase 11, merged and tagged as a pre-release)
 
 Sixth phase of the v1 platform. Details: [security_compliance_phase11.md](security_compliance_phase11.md). Two acceptance criteria do not depend on the code and stay open: the legal validation ([LEGAL_REVIEW.md](LEGAL_REVIEW.md), nothing is presented as validated) and an external penetration test ([compliance/PENTEST_SCOPE.md](compliance/PENTEST_SCOPE.md)). Hence a release candidate, not `1.0.0`.
 
