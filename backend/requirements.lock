@@ -14,16 +14,16 @@ iniconfig==2.3.1
 opentelemetry-api==1.45.2
 packaging==26.3
 pluggy==1.6.0
-pydantic==2.14.0
-pydantic_core==2.50.0
+pydantic==2.14.4
+pydantic_core==2.50.5
 Pygments==2.21.0
 pymupdf==1.28.2
-pytest==9.1.1
-python-multipart==0.0.32
+pytest==9.2.0
+python-multipart==0.0.34
 starlette==1.7.0
 typing-inspection==0.4.4
 typing_extensions==4.16.0
-uvicorn==0.54.0
+uvicorn==0.55.0
 
 # LangGraph addition resolved in the same Linux Python 3.11 image, with every
 # pre-existing locked version constrained and unchanged (2026-10-16).
