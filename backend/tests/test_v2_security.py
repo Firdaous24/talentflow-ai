@@ -217,6 +217,15 @@ def test_csrf_endpoint_sets_a_strict_host_prefixed_cookie_and_security_headers(c
             assert response.headers[header] == value
 
 
+def test_api_responses_forbid_any_content_from_loading_or_running(configured_without_database):
+    """Phase 11: an API response is never a document (deny-all CSP), on the platform and the demo alike."""
+    with TestClient(app, base_url="https://localhost") as client:
+        for path in ("/api/v2/auth/csrf", "/api/v2/auth/me", "/api/v1/health"):
+            response = client.get(path)
+            assert response.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", path
+            assert response.headers["x-content-type-options"] == "nosniff", path
+
+
 def test_account_api_keeps_the_local_host_boundary(configured_without_database):
     with TestClient(app, base_url="https://localhost") as client:
         response = client.get("/api/v2/auth/csrf", headers={"Host": "attacker.example"})

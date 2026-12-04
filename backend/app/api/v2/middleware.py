@@ -1,4 +1,4 @@
-"""CSRF enforcement and response headers for every /api/v2 route.
+"""CSRF enforcement and response headers for every /api/v2 route (and the demo's /api/v1 headers).
 
 Any unsafe method (POST, PUT, PATCH, DELETE) must carry `X-CSRF-Token`, the
 signed double-submit token from GET /api/v2/auth/csrf bound to the CSRF cookie
@@ -15,7 +15,10 @@ from app.auth.security import csrf_valid
 from app.core.config import ConfigurationError, get_settings
 
 PREFIX = "/api/v2/"
+DEMO_PREFIX = "/api/v1/"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# Phase 11: an API response is data, never a document: nothing in it may load or run.
+API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "Pragma": "no-cache",
@@ -23,7 +26,20 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Resource-Policy": "same-origin",
+    "Content-Security-Policy": API_CSP,
 }
+DEMO_HEADERS = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": API_CSP}
+
+
+def with_headers(send: Send, extra: dict[str, str]) -> Send:
+    async def sending(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            headers = MutableHeaders(scope=message)
+            for name, value in extra.items():
+                headers[name] = value
+        await send(message)
+
+    return sending
 
 
 class AccountBoundaryMiddleware:
@@ -32,6 +48,9 @@ class AccountBoundaryMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not scope.get("path", "").startswith(PREFIX):
+            if scope["type"] == "http" and scope.get("path", "").startswith(DEMO_PREFIX):
+                await self.app(scope, receive, with_headers(send, DEMO_HEADERS))
+                return
             await self.app(scope, receive, send)
             return
 

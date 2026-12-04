@@ -2,12 +2,13 @@ import { useTranslation } from "react-i18next";
 import { AuthApiError } from "../../auth/api";
 import type { CVStatus } from "../../auth/api";
 import { StatusPill } from "../../components/ui";
+import { intlLocale } from "../../i18n";
 import { useErrorText } from "../shared";
 
 export type Failure = { text: string; tone: "warning" | "error" } | null;
 
 export function formatDate(value: string, language: string) {
-  return new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(new Date(value));
+  return new Intl.DateTimeFormat(intlLocale(language), { dateStyle: "medium" }).format(new Date(value));
 }
 
 /** Known candidate-space codes get a translated sentence; anything else falls back to the shared mapping. */

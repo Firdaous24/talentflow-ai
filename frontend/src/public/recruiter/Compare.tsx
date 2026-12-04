@@ -91,7 +91,7 @@ export function ComparePage({ org }: { org: string | null }) {
       <Link to="/account/jobs" className="back-link"><ArrowLeft size={15} aria-hidden="true" />{t("recruiter.jobs.back")}</Link>
       <div className="page-heading">
         <div>
-          <h2 className="candidate-title">{job?.title || t("recruiter.jobs.untitled")}</h2>
+          <h2 className="candidate-title"><bdi>{job?.title || t("recruiter.jobs.untitled")}</bdi></h2>
           <p>{t("recruiter.compare.lead")}</p>
         </div>
       </div>
@@ -145,7 +145,7 @@ export function ComparePage({ org }: { org: string | null }) {
               {result.rows.map((row) => (
                 <tr key={row.requirement_id}>
                   <th scope="row">
-                    <span className="compare-criterion">{row.requirement_text}</span>
+                    <span className="compare-criterion"><bdi>{row.requirement_text}</bdi></span>
                     <span className="compare-tags">
                       <Badge tone="neutral">{t(`candidate.offer.classifications.${row.classification}`)}</Badge>
                       {row.origin === "technical_environment" && <Badge tone="neutral">{t("recruiter.compare.environment")}</Badge>}

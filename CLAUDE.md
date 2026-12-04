@@ -2,7 +2,7 @@
 
 Assistant de recrutement local-first fondé sur les preuves documentaires, la revue humaine et la traçabilité.
 React 19 / TypeScript / Vite → FastAPI / Pydantic → services déterministes (PyMuPDF, analyse d'offre FR/EN,
-comparaison par preuves) + orchestration LangGraph locale avec interrupt/resume (Phase 5). Dernier jalon : `v0.11.0` (pipeline, comparaison, rapports).
+comparaison par preuves) + orchestration LangGraph locale avec interrupt/resume (Phase 5). Dernier jalon : `v1.0.0-rc.1` (pré-version : fonctionnellement complète, non validée juridiquement, sans test d'intrusion).
 Plateforme v1 en cours ([docs/V1_DESIGN.md](docs/V1_DESIGN.md), décisions §11) : la phase 6 (`v0.8.0`) rend
 **PostgreSQL obligatoire** (SQLAlchemy 2 + Alembic) et ajoute les comptes à rôle sous `/api/v2` ([docs/accounts_phase6.md](docs/accounts_phase6.md)) ;
 la phase 7 (`v0.9.0`) ajoute l'espace candidat : CV versionnés **chiffrés**, offres, couverture et écarts
@@ -11,9 +11,11 @@ recruteur : import en masse attesté, file Postgres traitée par le worker, **cl
 motivée ([docs/recruiter_space_phase8.md](docs/recruiter_space_phase8.md)) ; la phase 9 (`v0.11.0`) ajoute le
 **pipeline Kanban** (déplacements explicites et journalisés, alternative clavier), la comparaison de deux profils, le **rapport PDF**
 rendu par le worker et la revue LangGraph **persistée** par correspondance ([docs/pipeline_phase9.md](docs/pipeline_phase9.md)) ;
-la phase 10 (`v0.12.0`, branche `feat/v1-phase10`) ajoute les **recommandations** (offres publiques triées par la clé du classement,
+la phase 10 (`v0.12.0`) ajoute les **recommandations** (offres publiques triées par critères non couverts,
 avec chiffres et preuves), la **découverte anonyme** des candidat·es qui ont activé la visibilité et les **notifications dans
-l'application**, sur accord explicite et sans e-mail ([docs/discovery_phase10.md](docs/discovery_phase10.md)).
+l'application**, sur accord explicite et sans e-mail ([docs/discovery_phase10.md](docs/discovery_phase10.md)) ; la phase 11 (`v1.0.0-rc.1`) ajoute l'**arabe RTL**, le **second facteur obligatoire des recruteurs**, la **rétention automatisée**, la **RLS
+PostgreSQL**, la CSP stricte, la CI de sécurité et les **sauvegardes chiffrées** ([docs/security_compliance_phase11.md](docs/security_compliance_phase11.md)).
+Rien n'est validé juridiquement : points à trancher dans [docs/LEGAL_REVIEW.md](docs/LEGAL_REVIEW.md).
 `/api/v1` reste la démo publique, sans compte.
 
 ## Commandes validées sous Windows (Git Bash)
@@ -23,7 +25,9 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 
 ### Backend (Python 3.11, venv `backend/.venv`)
 - Tests : `cd backend && PYTHONDONTWRITEBYTECODE=1 .venv/Scripts/python.exe -m pytest -p no:cacheprovider -q`
-  (référence phase 10 : **1088 passés** avec `TEST_DATABASE_URL` ; sans elle, 733 passent et les 355 tests sur base sont ignorés).
+  (référence phase 11 : **1224 passés** avec `TEST_DATABASE_URL` et les outils PostgreSQL ; sans base, 760 passent et les 464 tests sur base sont ignorés).
+  La restauration réelle (`tests/test_backup.py`) demande `pg_dump`/`pg_restore` 17 : en local, `BACKUP_TEST_PG_TOOLS="docker exec -i tf-test-pg"`
+  et `BACKUP_TEST_PG_URL=postgresql://talentflow_test:test-only-local@localhost:5432` (obligatoire en CI : `REQUIRE_BACKUP_TESTS=1`).
   `TEST_DATABASE_URL` doit viser une base **jetable** (les fixtures font `downgrade base` puis `TRUNCATE`) : jamais la base Compose.
   Exemple : `docker run -d --rm --name tf-test-pg -p 127.0.0.1:55432:5432 -e POSTGRES_DB=talentflow_test -e POSTGRES_USER=talentflow_test -e POSTGRES_PASSWORD=test-only-local postgres:17.11-bookworm`
 - Migrations : `.venv/Scripts/python.exe -m alembic upgrade head` (URL via `DATABASE_URL` ou `POSTGRES_*`) ; toute migration est réversible
@@ -36,13 +40,14 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 
 ### Frontend (`frontend/`)
 - Installation : `npm ci` (le `node_modules` doit être installé avec le Node Windows, pas dans Docker)
-- Tests : `npx vitest run` (référence : **131 passés**, 15 fichiers ; délai `asyncUtilTimeout` de 5 s pour les pages chargées à la demande, `src/test/setup.ts`). Node local = **22 LTS** (winget `OpenJS.NodeJS.22`), comme l'image Docker.
+- Tests : `npx vitest run` (référence : **139 passés**, 17 fichiers ; délai `asyncUtilTimeout` de 5 s pour les pages chargées à la demande, `src/test/setup.ts`). Node local = **22 LTS** (winget `OpenJS.NodeJS.22`), comme l'image Docker.
   **Lancer depuis un chemin en `C:` majuscule** (`cd "C:/Users/MSI/Desktop/talentflow-ai/frontend"`) : si le dossier courant s'écrit `c:`
   en minuscule (terminal VS Code), vitest charge deux instances et échoue au chargement (« failed to find the current suite »),
   quelle que soit la version de Node. En cas de doute, l'image Docker fait référence : `docker build --target test -t talentflow-ai-frontend-test:local frontend && docker run --rm talentflow-ai-frontend-test:local npx vitest run`.
 - Types : `npx tsc --noEmit` (0 erreur attendue, mode strict)
 - Build : `npm run build`
 - Lint : `npm run lint` (ESLint flat config, typescript-eslint, règles react-hooks classiques ; 0 erreur attendue).
+- CSS logique (RTL) : `node scripts/logical-css.mjs --check` ; sans `--check`, convertit les propriétés physiques (`margin-left`…) en propriétés logiques.
 
 ### Docker
 - Valider : `docker compose config --quiet` (ne jamais afficher la config complète : mots de passe résolus)
@@ -53,13 +58,15 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
   Les ports 127.0.0.1:8000, :5173 et :8025 doivent être libres. Le volume `postgres_data` ne doit jamais être supprimé.
 - Tests backend conteneur : `docker compose -f docker-compose.yml -f compose.test.yaml run --rm backend` (base `test-db` en tmpfs, distincte de `postgres_data`)
 - Tests frontend conteneur : `docker build --target test -t talentflow-ai-frontend-test:local frontend && docker run --rm talentflow-ai-frontend-test:local npm test`
-- E2E Chromium (15 scripts, dont `demo-smoke.mjs`, `auth-smoke.mjs`, `candidate-smoke.mjs`, `recruiter-smoke.mjs`, `pipeline-smoke.mjs` et `discovery-smoke.mjs`,
+- E2E Chromium (17 scripts, dont `demo-smoke.mjs`, `auth-smoke.mjs`, `candidate-smoke.mjs`, `recruiter-smoke.mjs`, `pipeline-smoke.mjs`, `discovery-smoke.mjs`,
+  `rtl-smoke.mjs` (arabe RTL) et `a11y-smoke.mjs` (axe-core, WCAG 2.2 A/AA, tous les écrans en fr/ar, clair et sombre), aidés de `mfa.mjs` (TOTP des recruteurs)
+  et `platform.mjs` (comptes fictifs via l'API),
   qui attendent le worker) : voir `docs/agent_workflow_testing.md` (certains scripts exigent un montage `/fixtures` du dossier
   `backend/tests/fixtures` ; `comparison-workflow-smoke.mjs` avec `-e NATIVE_MOUSE=1`). `auth-smoke.mjs`, `pipeline-smoke.mjs` et `discovery-smoke.mjs` lisent Mailpit ;
   `pipeline-smoke.mjs` relit le texte du PDF téléchargé (tables ToUnicode, zlib de Node, sans dépendance).
   Captures : `screenshots-phase6.mjs` (écrans publics), `screenshots-phase7.mjs` (espace candidat), `screenshots-phase8.mjs`
-  (espace recruteur), `screenshots-phase9.mjs` (pipeline, comparaison, revue, rapport) et `screenshots-phase10.mjs` (recommandations,
-  découverte, notifications) avec `-v <dossier>:/out`. Les E2E et captures suppriment les comptes fictifs qu'ils créent.
+  (espace recruteur), `screenshots-phase9.mjs` (pipeline, comparaison, revue, rapport), `screenshots-phase10.mjs` (recommandations,
+  découverte, notifications) et `screenshots-phase11.mjs` (20 captures en arabe) avec `-v <dossier>:/out`. Les E2E et captures suppriment les comptes fictifs qu'ils créent.
   Glisser-déposer Playwright : viser une cible visible sans défilement (`targetPosition`), sinon Chromium prend la carte sous le pointeur après le défilement.
   L'inscription est limitée à 10 par heure et par client (en mémoire). Pour enchaîner les scripts, démarrer `backend` avec l'override
   dédié : `docker compose -f docker-compose.yml -f compose.e2e.yaml up -d --wait backend`, puis revenir aux valeurs par défaut avec
@@ -67,15 +74,21 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
   Sous Git Bash, préfixer `MSYS_NO_PATHCONV=1` dès qu'un argument est un chemin Linux (`-v …:/out`, `--build-arg LOCK_FILE=/dev/null`).
 - **Interdit sans accord explicite** : `docker compose down --volumes`, tout `prune`, toute suppression de volume.
 
+### Sauvegardes
+- `ops/backup.sh <dossier>` et `ops/restore-drill.sh <fichier.tfbak>` (clé `TALENTFLOW_BACKUP_KEY` dans l'environnement de l'appelant, jamais dans `.env`) ;
+  l'exercice restaure dans une base temporaire `talentflow_restore_drill`, jamais dans la base active. Procédure : [docs/BACKUP_RUNBOOK.md](docs/BACKUP_RUNBOOK.md).
+
 ## CI
 - `.github/workflows/ci.yml` (push sur toute branche et PR sur `main`) : backend (service Postgres jetable, ruff, migrations
   réversibles, pytest avec `REQUIRE_DATABASE_TESTS=1`, install contrainte par `requirements.lock`), frontend (Node 22 : lint, tsc, vitest, build), compose (`config --quiet` avec un `.env`
-  généré depuis `.env.example`). Aucun secret, aucun déploiement. Suivi : `gh run list` / `gh run watch`.
+  généré depuis `.env.example`), security (`pip-audit` sur le verrou, `npm audit --audit-level=high`, `gitleaks` sur tout l'historique ;
+  faux positifs ignorés par empreinte dans `.gitleaksignore`, jamais un vrai secret). Aucun secret, aucun déploiement. Suivi : `gh run list` / `gh run watch`.
 
 ## Sécurité réseau
 - Toutes les routes `/api/v1` et `/api/v2` refusent un `Host`/`Origin` non local (403 `local_requests_only`) et limitent le
   corps JSON à 1 MiB ; l'upload CV reste à 5 MiB, les workflows agents à 512 KiB. Hôtes supplémentaires : `TALENTFLOW_ALLOWED_HOSTS` uniquement.
 - `/api/v2` : session par cookie `HttpOnly` (`__Host-`/`Secure` par défaut), CSRF obligatoire sur toute méthode non sûre (403 `csrf_failed`),
+  second facteur obligatoire pour les recruteurs (403 `mfa_required` sur toute route de données tant qu'il n'est pas confirmé pour la session),
   401 sans session, 403 `forbidden_role`, 404 pour une autre organisation ou la ressource d'un autre candidat. Toute nouvelle route doit être classée dans la matrice
   `backend/tests/test_v2_authorization.py` (sinon le test échoue). Les tests utilisent
   `TestClient(app, base_url="http://localhost")` : ne jamais réintroduire `testserver` dans les hôtes autorisés.
@@ -95,6 +108,11 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 - `core.autocrlf=true` sur ce poste ; `.gitattributes` impose LF. Des fixtures sont figées par hash SHA-256 des
   octets bruts (`test_comparison_accuracy_corpus_is_frozen_and_independent`) : une copie en CRLF fait échouer ce
   test sans que le contenu commité soit en cause. Vérifier avec `git ls-files --eol`.
+- **RLS (migration 0007)** : l'application bascule chaque connexion sur le rôle `talentflow_app` (`db/rls.py`) ; le contexte
+  (`app.user_id`, `app.org_id`, `app.scope`) est posé par transaction. Une requête sans contexte ne voit rien. Toute nouvelle table doit être
+  classée dans `tests/test_v2_rls.py` et recevoir sa politique dans une migration. Une étape inter-locataires passe par `rls.system_scope()`,
+  explicite et commentée, jamais pour masquer un contexte manquant ; le worker est entièrement en portée système. Les tests qui créent
+  leur propre moteur (`create_engine`) se connectent en superutilisateur et contournent la RLS.
 - Les workflows LangGraph de la démo (`/api/v1`) vivent en mémoire du processus : un seul worker uvicorn, perte au redémarrage.
   Les revues par correspondance (`/api/v2`) sont persistées : checkpoints exportés après chaque exécution (`agents/durable.py`),
   scellés avec la clé de la version du CV dans `workflow_runs` (`storage/workflows.py`).
@@ -144,8 +162,12 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 - CV persistés **uniquement chiffrés** (AES-256-GCM, une clé de données par version, enveloppée par `TALENTFLOW_DATA_KEY`) ; PDF original
   désactivé par défaut (`CV_ORIGINAL_STORAGE`) ; jamais de contenu de CV en clair en base, sur disque, dans le navigateur, les logs ou l'audit.
   Tout code qui lit ou écrit un CV passe par `backend/app/storage/cv.py`.
-- Marché v1 : Maroc uniquement (loi 09-08) ; toute instance en ligne est une démo avec avertissement visible. Rétention : V1_DESIGN §5.4.
-- Journal d'audit : en ajout seul (déclencheur PostgreSQL), acteur pseudonymisé, jamais d'e-mail, de mot de passe ni de contenu.
+- Marché v1 : Maroc uniquement (loi 09-08) ; toute instance en ligne est une démo avec avertissement visible. Rétention : V1_DESIGN §5.4,
+  appliquée par `app/retention.py` (préavis à 11 mois, suppression à 12 mois et jamais moins de 30 jours après le préavis ; offres closes à 6 mois).
+- Interface arabe : jamais de texte d'interface en dur ; contenu utilisateur isolé (`<bdi>`, `dir="auto"`), chiffres occidentaux (`intlLocale`),
+  propriétés CSS logiques, icônes directionnelles seulement inversées. Les rapports PDF restent en `fr`/`en`.
+- Journal d'audit : en ajout seul (déclencheur PostgreSQL ; le rôle applicatif n'a ni `UPDATE` ni `DELETE`, la purge passe par `audit_log_purge()`),
+  acteur pseudonymisé, jamais d'e-mail, de mot de passe ni de contenu.
   Chaque e-mail envoyé passe par `auth.send_mail()` et laisse une entrée `email.sent` (modèle et heure seulement, destinataire pseudonymisé).
 
 ## Données et secrets

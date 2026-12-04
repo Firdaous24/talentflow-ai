@@ -192,7 +192,7 @@
 }
 .job-warning-list {
   margin: 10px 0 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
   color: var(--review);
   font-size: var(--text-sm);
   line-height: 1.8;
@@ -271,7 +271,7 @@
   margin: 10px 0 0;
   padding: 13px;
   background: var(--accent-soft);
-  border-left: 3px solid var(--accent-line);
+  border-inline-start: 3px solid var(--accent-line);
   border-radius: 4px;
   font-size: var(--text-sm);
   color: var(--text-muted);
@@ -428,7 +428,7 @@
 }
 .job-comparison-availability ul {
   margin: 10px 0 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
   font-size: var(--text-sm);
   line-height: 1.8;
 }

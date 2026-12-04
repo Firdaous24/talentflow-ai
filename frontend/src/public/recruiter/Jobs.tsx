@@ -63,7 +63,7 @@ export function JobsPage({ org }: { org: string | null }) {
           <form className="auth-form" onSubmit={(event) => void submit(event)}>
             <div className="auth-field">
               <label htmlFor={textId}>{t("recruiter.jobs.paste")}</label>
-              <textarea id={textId} rows={9} maxLength={30000} value={text} onChange={(event) => setText(event.target.value)} />
+              <textarea id={textId} dir="auto" rows={9} maxLength={30000} value={text} onChange={(event) => setText(event.target.value)} />
             </div>
             {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}
             <button type="submit" className="button primary" disabled={busy || text.trim().length < 30}>{busy ? t("recruiter.jobs.analyzing") : t("recruiter.jobs.analyze")}</button>
@@ -79,7 +79,7 @@ export function JobsPage({ org }: { org: string | null }) {
             <ul className="offer-list" aria-label={t("recruiter.jobs.listTitle")}>
               {jobs.map((job) => (
                 <li key={job.id}>
-                  <Link to={`/account/jobs/${job.id}`}>{job.title || t("recruiter.jobs.untitled")}</Link>
+                  <Link to={`/account/jobs/${job.id}`}><bdi>{job.title || t("recruiter.jobs.untitled")}</bdi></Link>
                   <span className="version-main">
                     <StatusPill status={job.status === "open" ? "documented" : "neutral"}>{t(`recruiter.jobs.status.${job.status}`)}</StatusPill>
                     <Badge tone={job.visibility === "public" ? "violet" : "neutral"}>{t(`recruiter.jobs.visibility.${job.visibility}`)}</Badge>
@@ -173,7 +173,7 @@ export function JobPage({ org }: { org: string | null }) {
       ) : (
         <>
           <div className="page-heading">
-            <div><h2 className="candidate-title">{job.title || t("recruiter.jobs.untitled")}</h2></div>
+            <div><h2 className="candidate-title"><bdi>{job.title || t("recruiter.jobs.untitled")}</bdi></h2></div>
             <button type="button" className="button ghost" onClick={() => void remove()}><Trash2 size={15} aria-hidden="true" />{t("recruiter.job.delete")}</button>
           </div>
           <JobTabs jobId={job.id} />

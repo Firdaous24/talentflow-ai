@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.db import rls
 from app.db.models import CandidateProfile as ProfileRow
 from app.db.models import Consent, CVVersion, ImportBatch, ImportItem, JobOffer, Match, utcnow
 from app.models.job import (
@@ -83,13 +84,16 @@ def next_alias(db: Session, job_id: uuid.UUID) -> int:
 
 def add_match(db: Session, job: JobOffer, profile: ProfileRow, version: CVVersion, source: str) -> Match:
     # Entering the organization's first pipeline stage is not a move: no event, no action.
-    stage = pipeline.first_stage(db, job.organization_id)
-    match = Match(
-        organization_id=job.organization_id, job_offer_id=job.id, candidate_profile_id=profile.id, cv_version_id=version.id, source=source,
-        alias_number=next_alias(db, job.id), status="pending", pipeline_stage_id=stage.id,
-    )
-    db.add(match)
-    db.flush()
+    # A candidate's application writes into the organization's board and numbers the alias
+    # among all its matches: a cross-tenant step by design (row-level security, phase 11).
+    with rls.system_scope(db):
+        stage = pipeline.first_stage(db, job.organization_id)
+        match = Match(
+            organization_id=job.organization_id, job_offer_id=job.id, candidate_profile_id=profile.id, cv_version_id=version.id, source=source,
+            alias_number=next_alias(db, job.id), status="pending", pipeline_stage_id=stage.id,
+        )
+        db.add(match)
+        db.flush()
     return match
 
 

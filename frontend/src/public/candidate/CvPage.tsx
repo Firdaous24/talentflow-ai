@@ -150,7 +150,7 @@ function Review({ detail, onSaved }: { detail: CVVersionDetail; onSaved: (detail
         <h3>{t("candidate.cv.warningsTitle")}</h3>
         <p className="subtle">{t("candidate.cv.warningsNote")}</p>
         {warnings.length ? (
-          <ul>{warnings.map((warning, index) => <li key={index} lang="en">{warning}</li>)}</ul>
+          <ul>{warnings.map((warning, index) => <li key={index} lang="en" dir="ltr">{warning}</li>)}</ul>
         ) : (
           <p>{t("candidate.cv.warningsNone")}</p>
         )}
@@ -232,8 +232,8 @@ function Diff({ versions }: { versions: CVVersionSummary[] }) {
             <div key={section.section} className="diff-section" aria-label={t(`candidate.profile.sections.${section.section}`)} role="group">
               <h4>{t(`candidate.profile.sections.${section.section}`)}</h4>
               <ul>
-                {section.added.map((label, index) => <li key={`a${index}`} className="diff-added"><span className="diff-sign">{t("candidate.cv.diffAdded")}</span> {label}</li>)}
-                {section.removed.map((label, index) => <li key={`r${index}`} className="diff-removed"><span className="diff-sign">{t("candidate.cv.diffRemoved")}</span> {label}</li>)}
+                {section.added.map((label, index) => <li key={`a${index}`} className="diff-added"><span className="diff-sign">{t("candidate.cv.diffAdded")}</span> <bdi>{label}</bdi></li>)}
+                {section.removed.map((label, index) => <li key={`r${index}`} className="diff-removed"><span className="diff-sign">{t("candidate.cv.diffRemoved")}</span> <bdi>{label}</bdi></li>)}
               </ul>
               <p className="subtle">{t("candidate.cv.diffUnchanged", { count: section.unchanged })}</p>
             </div>

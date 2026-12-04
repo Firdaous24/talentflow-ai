@@ -7,6 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import { authApi } from "../auth/api";
 import type { Consents, NotificationCounts, NotificationItem, NotificationKind, Notifications, Role } from "../auth/api";
 import { Skeleton } from "../components/ui";
+import { intlLocale } from "../i18n";
 import { notificationsChanged } from "./NotificationBell";
 import { Notice, useDocumentTitle, useErrorText } from "./shared";
 
@@ -19,7 +20,7 @@ type Failure = { text: string; tone: "warning" | "error" } | null;
 const ICONS: Record<NotificationKind, LucideIcon> = { offer_published: Briefcase, profile_added: UserRoundPlus, application_received: UserRoundPlus };
 
 function dateTime(value: string, language: string) {
-  return new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  return new Intl.DateTimeFormat(intlLocale(language), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
 export function countsText(t: TFunction, counts: NotificationCounts): string {

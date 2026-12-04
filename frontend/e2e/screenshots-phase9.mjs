@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { completeSecondFactor } from "./mfa.mjs";
 
 // Review captures of the phase 9 screens, light and dark, in French: Kanban pipeline,
 // keyboard « Déplacer vers… » menu, move history, stage settings, comparison of two
@@ -73,6 +74,7 @@ try {
   await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
   await page.getByLabel("Mot de passe", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  await completeSecondFactor(page, email);
   await page.getByLabel("Nom de l'organisation", { exact: true }).fill("Atlas Recrutement (fictif)");
   await page.getByRole("button", { name: "Créer l'organisation" }).click();
   await page.getByRole("list", { name: "Organisation" }).getByText("Atlas Recrutement (fictif)").waitFor();

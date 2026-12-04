@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DragEvent, FormEvent, KeyboardEvent } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import type { Failure } from "../candidate/shared";
 import { recruiterApi } from "./api";
 import type { MatchHistory, OrgJobDetail, Pipeline, PipelineCard, Stage, StageLabel } from "./api";
 import { useRecruiterError } from "./errors";
+import { intlLocale } from "../../i18n";
 import "./recruiter.css";
 
 /**
@@ -36,14 +37,16 @@ export function JobTabs({ jobId }: { jobId: string }) {
   );
 }
 
-function countsText(t: TFunction, card: PipelineCard): string {
-  if (!card.counts) return t("recruiter.pipeline.computing");
+/** Each count stays on one line with its label (a narrow card wraps between counts, never inside one). */
+function Counts({ t, card }: { t: TFunction; card: PipelineCard }) {
+  if (!card.counts) return <>{t("recruiter.pipeline.computing")}</>;
   const c = card.counts;
-  return [
+  const parts = [
     `${c.required_documented}/${c.required_total} ${t("recruiter.ranking.required")}`,
     `${c.preferred_documented}/${c.preferred_total} ${t("recruiter.ranking.preferred")}`,
     `${c.needs_review} ${t("recruiter.ranking.needsReview")}`,
-  ].join(" · ");
+  ];
+  return <>{parts.map((part, index) => <Fragment key={part}>{index > 0 && " · "}<span>{part}</span></Fragment>)}</>;
 }
 
 function MoveMenu({ card, current, stages, onMove, buttonRef }: { card: PipelineCard; current: Stage; stages: Stage[]; onMove: (target: Stage) => void; buttonRef: (node: HTMLButtonElement | null) => void }) {
@@ -140,7 +143,7 @@ function HistoryList({ org, matchId, version }: { org: string; matchId: string; 
   }, [org, matchId, version]);
   if (failure) return <Notice tone={failure.tone}>{failure.text}</Notice>;
   if (!history) return <Skeleton width="80%" />;
-  const time = (value: string) => new Date(value).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
+  const time = (value: string) => new Date(value).toLocaleString(intlLocale(i18n.language), { dateStyle: "medium", timeStyle: "short" });
   return (
     <ol className="pipeline-history" aria-label={t("recruiter.pipeline.historyTitle")}>
       {history.events.map((event) => (
@@ -178,7 +181,7 @@ function Card({ org, jobId, card, stage, stages, onMove, onDragStart, onDragEnd,
         <GripVertical size={15} aria-hidden="true" className="kanban-grip" />
         <strong className="ranking-alias">{alias}</strong>
       </div>
-      <p className="kanban-counts">{countsText(t, card)}</p>
+      <p className="kanban-counts"><Counts t={t} card={card} /></p>
       <div className="ranking-badges kanban-badges">
         <Badge tone="neutral">{t(`recruiter.ranking.source.${card.source}`)}</Badge>
         {card.identity_revealed && <Badge tone="violet">{t("recruiter.ranking.revealed")}</Badge>}
@@ -233,7 +236,7 @@ function StageSettings({ org, stages, onChange }: { org: string; stages: Stage[]
             <li key={stage.id} className="stage-row">
               <form className="stage-rename" onSubmit={(event) => { event.preventDefault(); if (draft.trim()) void run(() => api.updateStage(stage.id, { name: draft.trim() })).then(() => setRenaming((value) => ({ ...value, [stage.id]: "" }))); }}>
                 <label htmlFor={`stage-${stage.id}`}>{t("recruiter.pipeline.renameLabel", { stage: label })}</label>
-                <input id={`stage-${stage.id}`} maxLength={60} placeholder={label} value={draft} onChange={(event) => setRenaming((value) => ({ ...value, [stage.id]: event.target.value }))} />
+                <input id={`stage-${stage.id}`} dir="auto" maxLength={60} placeholder={label} value={draft} onChange={(event) => setRenaming((value) => ({ ...value, [stage.id]: event.target.value }))} />
                 <button type="submit" className="button ghost small" disabled={!draft.trim()}>{t("recruiter.pipeline.rename")}</button>
               </form>
               <span className="subtle">{t("recruiter.pipeline.stageCount", { count: stage.match_count })}</span>
@@ -249,7 +252,7 @@ function StageSettings({ org, stages, onChange }: { org: string; stages: Stage[]
       <p className="subtle">{t("recruiter.pipeline.deleteHint")}</p>
       <form className="stage-add" onSubmit={(event) => void add(event)}>
         <label htmlFor={newId}>{t("recruiter.pipeline.newStage")}</label>
-        <input id={newId} maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />
+        <input id={newId} dir="auto" maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />
         <button type="submit" className="button secondary small" disabled={!name.trim() || stages.length >= 12}><Plus size={14} aria-hidden="true" />{t("recruiter.pipeline.addStage")}</button>
       </form>
       {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}
@@ -357,7 +360,7 @@ export function PipelinePage({ org }: { org: string | null }) {
       <Link to="/account/jobs" className="back-link"><ArrowLeft size={15} aria-hidden="true" />{t("recruiter.jobs.back")}</Link>
       <div className="page-heading">
         <div>
-          <h2 className="candidate-title">{job?.title || t("recruiter.jobs.untitled")}</h2>
+          <h2 className="candidate-title"><bdi>{job?.title || t("recruiter.jobs.untitled")}</bdi></h2>
           <p>{t("recruiter.pipeline.lead")}</p>
         </div>
       </div>
