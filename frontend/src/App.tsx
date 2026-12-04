@@ -142,7 +142,7 @@ function Layout() {
           <div className="sidebar-footer">
             <span className="avatar small">TF</span>
             <div>
-              Portfolio workspace<small>TalentFlow AI · v0.12.0</small>
+              Portfolio workspace<small>TalentFlow AI · v1.0.0-rc.1</small>
             </div>
           </div>
         </div>
