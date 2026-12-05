@@ -65,7 +65,7 @@ Les candidat·es inscrit·es peuvent postuler aux offres publiques. La démo `/a
 | `POST/GET /orgs/{org}/jobs` · `GET/PATCH/DELETE /orgs/{org}/jobs/{job}` | Offres (statut `draft/open/closed`, visibilité `private/public`) |
 | `PUT …/jobs/{job}/requirements` · `POST …/confirm` | Revue des critères |
 | `POST/GET …/jobs/{job}/imports` · `POST /orgs/{org}/imports/{batch}/files` | Lot attesté, puis un fichier par requête |
-| `GET …/jobs/{job}/review-queue` | Profils importés à revoir (qualifications seules) |
+| `GET …/jobs/{job}/review-queue` | Profils importés à revoir (qualifications seules), avertissements codés (`warning_details`, voir [extraction_warning_codes.md](extraction_warning_codes.md)) |
 | `POST/DELETE /orgs/{org}/profiles/{profile}` (`/confirm`) · `POST …/invitation` | Revue, suppression, lien d'invitation |
 | `GET …/jobs/{job}/ranking` · `GET /orgs/{org}/matches/{match}` · `POST …/reveal` | Classement anonyme, preuves, levée |
 | `GET /me/public-jobs` · `POST/GET /me/applications` · `DELETE /me/applications/{id}` | Candidat : offres publiques et candidatures |

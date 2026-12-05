@@ -7,7 +7,7 @@ export function useRecruiterError() {
   const { t, i18n } = useTranslation();
   return (error: unknown): Failure => {
     if (error instanceof AuthApiError) {
-      for (const space of ["recruiter.errors", "applications.errors", "candidate.errors"]) {
+      for (const space of ["recruiter.errors", "applications.errors", "candidate.errors", "common.errors.codes"]) {
         if (i18n.exists(`${space}.${error.code}`)) return { text: t(`${space}.${error.code}`), tone: error.status >= 500 ? "error" : "warning" };
       }
       if (error.code === "too_many_attempts") return { text: t("common.errors.tooMany", { seconds: error.retryAfter ?? 60 }), tone: "warning" };

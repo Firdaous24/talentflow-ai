@@ -13,6 +13,15 @@ Found in a manual test with a real CV, which was neither read nor copied. A fict
 - **Skills.** Spring Boot is added. « tableau de bord / des … » and « vue d'ensemble / en vue de / point de vue » no longer count as Tableau or Vue.js, in CVs and job posts.
 - **Tests.** 42 regression tests, 19 of which fail on the previous code. The accuracy evaluations give identical results; only the file fingerprints in their output change.
 
+## Unreleased — extraction warnings in plain words
+
+Found in manual testing: the extraction warnings of the candidate's CV review (and of the recruiter's review queue) showed the English sentences of the backend in a French or Arabic interface. Details: [extraction_warning_codes.md](extraction_warning_codes.md).
+
+- **Stable codes.** Each warning of `/api/v2` carries a stable code and its parameters (`warning_details`), with the English sentence kept as a fallback. The extraction logic and its sentences are unchanged; versions stored before the codes get codes too.
+- **Plain words, three languages.** One summary sentence gives the number of points to check, and the list is folded. Fields not found are grouped in one line: « votre … » for the candidate, a neutral wording for the recruiter. Review colours, never red.
+- **Other server texts.** These are now translated: 14 API error codes that fell back to English, the parsing code `no_extractable_text` (the interface expected `textless_pdf`), `text_limit_exceeded`, and the CV field of a piece of evidence (`experience.0.description`).
+- **Guards.** Backend tests check codes and parameters, a scan of the pipeline sources, the fictional CVs and a cross-check of the French translations. Vitest checks French, English and Arabic, both audiences and the fallbacks. Three E2E scripts fail on any English warning in French or Arabic.
+
 ## Compliance, hardening and Arabic — v1.0.0-rc.1 (phase 11, merged and tagged as a pre-release)
 
 Sixth phase of the v1 platform. Details: [security_compliance_phase11.md](security_compliance_phase11.md). Two acceptance criteria do not depend on the code and stay open: the legal validation ([LEGAL_REVIEW.md](LEGAL_REVIEW.md), nothing is presented as validated) and an external penetration test ([compliance/PENTEST_SCOPE.md](compliance/PENTEST_SCOPE.md)). Hence a release candidate, not `1.0.0`.

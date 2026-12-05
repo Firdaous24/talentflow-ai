@@ -4,10 +4,19 @@ import type { CandidateProfile, CVParsingResponse } from "../../types";
 import type { JobAnalysisResponse, RequirementCategory, RequirementClassification, RequirementComparison, ReviewedRequirement, TechnicalEvidence } from "../../jobTypes";
 import type { Counts, MatchSource } from "../recruiter/api";
 
+/** One extraction warning: a stable code, field or section names as parameters, and the English sentence of the backend as a fallback. */
+export interface ExtractionWarning {
+  code: string;
+  params: { field?: string; section?: string };
+  message: string;
+}
+
 /** Candidate space (/api/v2/me): every response is the signed-in candidate's own data. */
 export interface CVVersionDetail extends CVVersionSummary {
   parsed: CVParsingResponse;
   reviewed_profile: CandidateProfile | null;
+  /** The warnings of `parsed.parsing_metadata.warnings`, same order, with their codes. */
+  warning_details?: ExtractionWarning[];
 }
 export type ProfileSection = "education" | "experience" | "technical_skills" | "projects" | "certifications" | "languages";
 export interface CVDiff {

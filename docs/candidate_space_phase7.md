@@ -41,6 +41,7 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"   # → TALENTFLOW_
 2. **Revue.** Seule la version actuelle (la plus récente) se revoit et se confirme ; les anciennes restent consultables mais verrouillées (409 `version_superseded`).
    - Enregistrer une revue annule la confirmation.
    - Confirmer exige d'avoir relu les avertissements (`warnings_acknowledged: true`).
+   - Chaque avertissement porte un code stable et des paramètres (`warning_details`), traduits par l'interface en mots simples ; la phrase anglaise reste en repli ([extraction_warning_codes.md](extraction_warning_codes.md)).
 3. **Diff.** `GET /me/cv/diff?from=&to=` compare deux versions, champ par champ et élément par élément.
    - La comparaison porte sur le profil revu s'il existe, sinon sur l'extraction.
 4. **Offres.** `POST /me/targets` analyse une offre collée avec l'analyseur existant. L'offre reste privée au candidat.

@@ -178,3 +178,22 @@ export async function preferences(page, { language, theme }) {
 export async function noHorizontalOverflow(page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 }
+
+/** English sentences of the CV extraction that must never reach a French or Arabic interface. */
+export const ENGLISH_WARNING = /could not be reliably identified|Deterministic extraction|interpreted from source order|review field associations|dictionary-matched|was omitted|review required|review the source|Ambiguous |Multiple contact values/;
+
+/**
+ * An extraction-warning box in a translated interface: one summary sentence (`summary`), and only
+ * translated lines in the folded list (no English fallback, no English sentence of the backend).
+ */
+export async function translatedWarnings(box, summary) {
+  const lead = box.locator(".warning-summary-lead");
+  await lead.waitFor();
+  const sentence = (await lead.innerText()).trim();
+  if (!summary.test(sentence)) throw new Error(`unexpected warning summary: ${sentence}`);
+  const text = await box.textContent();
+  if (ENGLISH_WARNING.test(text)) throw new Error(`English extraction warning shown: ${text.match(ENGLISH_WARNING)[0]}`);
+  if (await box.locator("li[lang=en]").count()) throw new Error("a warning fell back to its English sentence");
+  if (!(await box.locator(".warning-summary-details li").count())) throw new Error("the folded list of warnings is empty");
+  return sentence;
+}

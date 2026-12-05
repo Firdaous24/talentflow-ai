@@ -35,12 +35,18 @@ def pending_recruiter(client, email: str = "mfa@example.com") -> dict:
     return response.json()
 
 
+# The time step of the code used at enrollment: later codes are computed from it, so a 30-second
+# boundary crossed during a test never turns « the code already used » into a fresh one.
+ENROLLED_STEP: dict[str, int] = {}
+
+
 def enrolled_recruiter(client, email: str = "mfa@example.com") -> list[str]:
     """Enrolled, then signed out and back in with the password only: the session waits for a code."""
     pending_recruiter(client, email)
     secret = unsafe(client, "POST", "/api/v2/auth/mfa/setup").json()["secret"]
     MFA_SECRETS[email] = secret
-    enabled = unsafe(client, "POST", "/api/v2/auth/mfa/enable", {"code": totp(secret)})
+    ENROLLED_STEP[email] = mfa.current_step()
+    enabled = unsafe(client, "POST", "/api/v2/auth/mfa/enable", {"code": mfa.code_at(secret, ENROLLED_STEP[email])})
     assert enabled.status_code == 200, enabled.text
     assert unsafe(client, "POST", "/api/v2/auth/logout").status_code == 204
     assert login(client, email, second_factor=False).status_code == 200
@@ -126,19 +132,19 @@ def test_the_previous_session_identifier_is_revoked_when_the_second_factor_is_co
 
 def test_each_sign_in_asks_for_a_new_code_and_a_code_is_never_accepted_twice(v2_client):
     enrolled_recruiter(v2_client)
-    secret = MFA_SECRETS["mfa@example.com"]
+    secret, step = MFA_SECRETS["mfa@example.com"], ENROLLED_STEP["mfa@example.com"]
     assert v2_client.get("/api/v2/auth/me").json()["mfa"] == {"required": True, "enabled": True, "verified": False}
     assert detail(v2_client.get("/api/v2/orgs")) == "mfa_required"
     assert detail(unsafe(v2_client, "POST", "/api/v2/auth/mfa/setup")) == "mfa_already_enabled"  # No silent re-enrollment.
-    # The code used at enrollment (current step) is refused; the next step's code is accepted, once.
-    assert detail(unsafe(v2_client, "POST", "/api/v2/auth/mfa/verify", {"code": totp(secret)})) == "invalid_mfa_code"
-    verified = unsafe(v2_client, "POST", "/api/v2/auth/mfa/verify", {"code": totp(secret, 1)})
+    # The code used at enrollment is refused; the next step's code is accepted, once.
+    assert detail(unsafe(v2_client, "POST", "/api/v2/auth/mfa/verify", {"code": mfa.code_at(secret, step)})) == "invalid_mfa_code"
+    verified = unsafe(v2_client, "POST", "/api/v2/auth/mfa/verify", {"code": mfa.code_at(secret, step + 1)})
     assert verified.status_code == 200, verified.text
     assert verified.json()["account"]["mfa"]["verified"] is True
     assert v2_client.get("/api/v2/orgs").status_code == 200
     assert unsafe(v2_client, "POST", "/api/v2/auth/logout").status_code == 204
     assert login(v2_client, "mfa@example.com", second_factor=False).status_code == 200
-    assert detail(unsafe(v2_client, "POST", "/api/v2/auth/mfa/verify", {"code": totp(secret, 1)})) == "invalid_mfa_code"
+    assert detail(unsafe(v2_client, "POST", "/api/v2/auth/mfa/verify", {"code": mfa.code_at(secret, step + 1)})) == "invalid_mfa_code"
 
 
 def test_recovery_codes_work_once_each(v2_client, v2_env):

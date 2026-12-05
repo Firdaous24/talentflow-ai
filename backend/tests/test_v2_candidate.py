@@ -7,6 +7,7 @@ from conftest import SYNTHETIC_CVS, make_pdf
 from sqlalchemy import create_engine, text
 from v2_helpers import PASSWORD, csrf, sign_up, unsafe, upload_cv
 
+from app.services.warning_codes import CODES
 from app.storage import files
 
 CV_TEXT = SYNTHETIC_CVS[0]["text"]  # Avery Example: Python, FastAPI, Git; English (Fluent).
@@ -42,6 +43,19 @@ def database_dump(url: str) -> str:
         dump = "\n".join(str(row) for table in tables for row in connection.execute(text(f'SELECT * FROM "{table}"')).all())
     engine.dispose()
     return dump
+
+
+def test_each_extraction_warning_has_a_stable_code_and_keeps_its_english_sentence(candidate):
+    version = upload_cv(candidate, make_pdf(CV_TEXT))
+    assert version.status_code == 201, version.text
+    for detail in (version.json(), candidate.get(f"/api/v2/me/cv/versions/{version.json()['id']}").json()):
+        messages = detail["parsed"]["parsing_metadata"]["warnings"]
+        # Same warnings, same order: the sentence stays as the fallback of each code.
+        assert [item["message"] for item in detail["warning_details"]] == messages
+        assert all(item["code"] in CODES for item in detail["warning_details"]), detail["warning_details"]
+        assert detail["warning_details"][0] == {"code": "extraction_partial", "params": {}, "message": messages[0]}
+        assert {"code": "field_not_identified", "params": {"field": "experience"}, "message": "experience could not be reliably identified."} in detail["warning_details"]
+        assert {"code": "entry_from_source_order", "params": {"section": "projects"}, "message": "Projects entry interpreted from source order; review field associations."} in detail["warning_details"]
 
 
 def test_coverage_needs_both_reviews_and_counts_exactly(candidate):
