@@ -86,7 +86,8 @@ préfixer avec `export PATH="/c/Program Files/nodejs:$PATH" &&`. Enchaîner les 
 - Backend : changer les épingles de `requirements.txt`, puis régénérer le verrou **dans l'image de base exacte** du `backend/Dockerfile`
   (même digest). Retirer des contraintes les seuls paquets montés (et ceux qu'ils épinglent, ex. `pydantic_core`), **garder toutes les
   autres contraintes**, résoudre puis reporter seulement les lignes changées dans `requirements.lock` (l'ensemble des paquets doit rester
-  identique). Jamais de `pip freeze` du venv Windows. Exemple : `MSYS_NO_PATHCONV=1 docker run --rm -v <dossier>:/lock python:3.11.…@sha256:… sh -c
+  identique). Jamais de `pip freeze` du venv Windows. Exemple, avec l'image du `FROM` actuel (à reporter ici à chaque montée de l'image) :
+  `MSYS_NO_PATHCONV=1 docker run --rm -v <dossier>:/lock python:3.11.18-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 sh -c
   "python -m pip install --only-binary=:all: -r /lock/requirements.txt -c /lock/constraints.txt && python -m pip check && python -m pip freeze > /lock/freeze.txt"`.
   Aligner ensuite le venv local sur les mêmes versions.
 - Frontend : `npm install --save-exact <paquet>@<version>` (paquets couplés ensemble) ; vérifier que `package-lock.json` ne change que
