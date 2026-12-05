@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { completeSecondFactor } from "./mfa.mjs";
+import { translatedWarnings } from "./platform.mjs";
 
 // Recruiter space against the real stack (nginx -> FastAPI -> PostgreSQL, worker
 // queue, e-mails in Mailpit): organization, offer and criteria, bulk import of 10
@@ -150,6 +151,10 @@ try {
   await review.getByRole("listitem", { name: /^Profil importé n°\d+$/ }).first().waitFor();
   assert.equal(await review.getByRole("listitem", { name: /^Profil importé n°\d+$/ }).count(), 10);
   assert.ok(!IDENTITY.test(await review.textContent()), "the review queue never shows identity, contact, places or dates");
+  // Extraction warnings of each imported profile, in French for the recruiter.
+  const warningBoxes = await review.locator(".review-warnings").all();
+  assert.ok(warningBoxes.length > 0, "the imported profiles show their extraction warnings");
+  for (const box of warningBoxes) await translatedWarnings(box, /^Vérifiez (?:ce point|ces \d+ points) avant de confirmer le profil\.$/);
   for (let remaining = 10; remaining > 0; remaining -= 1) {
     const item = review.getByRole("listitem", { name: /^Profil importé n°\d+$/ }).first();
     await item.getByRole("checkbox", { name: "J'ai relu ce profil et ses avertissements." }).check();

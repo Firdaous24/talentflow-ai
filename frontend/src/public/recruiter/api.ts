@@ -1,6 +1,6 @@
 import { call } from "../../auth/api";
 import type { QualificationProfile, RequirementComparison, ReviewedRequirement, TechnicalEvidence } from "../../jobTypes";
-import type { TargetDetail } from "../candidate/api";
+import type { ExtractionWarning, TargetDetail } from "../candidate/api";
 
 /** Recruiter space (/api/v2/orgs/{id}/…). Ranking and match payloads are anonymous unless a reveal was made. */
 export type JobStatus = "draft" | "open" | "closed";
@@ -22,7 +22,7 @@ export interface ImportBatch {
   progress: { queued: number; parsing: number; parsed: number; failed: number; duplicate: number };
   failures: { position: number; status: "failed" | "duplicate"; error_code: string | null }[];
 }
-export interface ReviewItem { profile_id: string; batch_id: string; position: number; page_count: number; qualifications: QualificationProfile; warnings: string[]; expires_at: string }
+export interface ReviewItem { profile_id: string; batch_id: string; position: number; page_count: number; qualifications: QualificationProfile; warnings: string[]; warning_details?: ExtractionWarning[]; expires_at: string }
 export interface Counts { required_documented: number; required_total: number; preferred_documented: number; preferred_total: number; needs_review: number }
 export interface RankingEntry { match_id: string; alias: number; source: MatchSource; counts: Counts; identity_revealed: boolean }
 export interface RankingGroup { required_documented: number; preferred_documented: number; needs_review: number; tie_order: "arrival_not_meaningful"; entries: RankingEntry[] }

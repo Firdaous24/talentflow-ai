@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { completeSecondFactor } from "./mfa.mjs";
-import { Api, base, mail, noHorizontalOverflow, PASSWORD, preferences, run, watchedPage } from "./platform.mjs";
+import { Api, base, mail, noHorizontalOverflow, PASSWORD, preferences, run, translatedWarnings, watchedPage } from "./platform.mjs";
 
 // Phase 11: the platform in Modern Standard Arabic, right to left. A candidate signs up through
 // the Arabic interface (Arabic e-mail), reads a coverage; a recruiter confirms the second factor
@@ -112,6 +112,12 @@ try {
   assert.equal(await title.locator("bdi").count(), 1, "the job title is isolated from the Arabic text");
   await checkIcons(page);
   await onPhone(page, "coverage");
+
+  // The CV review in Arabic: extraction warnings translated, never the English sentences of the backend.
+  await page.goto(`${base}/account/cv`);
+  const cvReview = page.getByRole("region", { name: "مراجعة الإصدار 1" });
+  await translatedWarnings(cvReview.locator(".cv-warnings"), /^تحقّق من /);
+  await checkIcons(page);
 
   // Recruiter: Arabic e-mails and interface, second factor confirmed in Arabic.
   const recruiterContext = await newContext();

@@ -17,8 +17,11 @@ export function useDocumentTitle(title: string) {
 const SYSTEM_CODES = new Set(["network", "service_not_configured", "email_unavailable"]);
 
 /** Translated message and tone. Red is reserved for system errors; a person's mistake is amber. */
+/** Namespaces that translate API error codes; the first one that knows a code gives its sentence. */
+export const ERROR_NAMESPACES = ["common.errors.codes", "candidate.errors", "candidate.blocked", "applications.errors", "recruiter.errors"];
+
 export function useErrorText() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (error: unknown): { text: string; tone: "warning" | "error" } => {
     if (!(error instanceof AuthApiError)) return { text: t("common.errors.generic"), tone: "error" };
     const tone = SYSTEM_CODES.has(error.code) || error.status >= 500 ? "error" : "warning";
@@ -33,8 +36,12 @@ export function useErrorText() {
         return { text: t("common.errors.emailUnavailable"), tone };
       case "validation_error":
         return { text: t("common.errors.validation"), tone };
-      default:
+      default: {
+        const key = ERROR_NAMESPACES.map((space) => `${space}.${error.code}`).find((candidate) => i18n.exists(candidate));
+        if (key) return { text: t(key), tone };
+        // A code unknown to this interface keeps the backend sentence (English) as a fallback.
         return { text: tone === "error" ? t("common.errors.generic") : error.message, tone };
+      }
     }
   };
 }

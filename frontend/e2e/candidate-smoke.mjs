@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { translatedWarnings } from "./platform.mjs";
 
 // Candidate space against the real stack (nginx -> FastAPI -> PostgreSQL, e-mails
 // in Mailpit): sign-up, CV upload and review, a pasted job post, criteria review,
@@ -101,6 +102,8 @@ try {
 
   // Version 1: upload, check the extraction, confirm without edits.
   const first = await upload(await pdf("Python, FastAPI, Git"), 1);
+  // Extraction warnings in French: one summary sentence, the details folded, never the English sentences of the backend.
+  await translatedWarnings(first.locator(".cv-warnings"), /^Vérifiez (?:ce point|ces \d+ points) avant de valider\.$/);
   const skills = first.getByRole("group", { name: "Compétences techniques", exact: true });
   const values = await skills.getByLabel("Nom", { exact: true }).evaluateAll((inputs) => inputs.map((input) => input.value));
   assert.deepEqual(values, ["Python", "FastAPI", "Git"]);

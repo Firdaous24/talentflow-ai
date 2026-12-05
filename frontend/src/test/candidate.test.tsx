@@ -18,7 +18,7 @@ const profile = {
   languages: [{ name: "English", proficiency: "Fluent" }],
 };
 const summary = (number: number, status: string, current: boolean) => ({ id: `v-${number}`, number, created_at: "2026-11-27T10:00:00Z", page_count: 1, status, reviewed_at: null, confirmed_at: status === "confirmed" ? "2026-11-27T11:00:00Z" : null, has_original: false, current });
-const detail = (number: number, status: string, current: boolean) => ({ ...summary(number, status, current), parsed: { candidate: profile, parsing_metadata: { status: "partial", page_count: 1, warnings: ["experience could not be reliably identified."], engine: "deterministic-v2", evidence: [] } }, reviewed_profile: null });
+const detail = (number: number, status: string, current: boolean) => ({ ...summary(number, status, current), parsed: { candidate: profile, parsing_metadata: { status: "partial", page_count: 1, warnings: ["experience could not be reliably identified."], engine: "deterministic-v2", evidence: [] } }, reviewed_profile: null, warning_details: [{ code: "field_not_identified", params: { field: "experience" }, message: "experience could not be reliably identified." }] });
 const overview = (step: string, extra: Record<string, unknown> = {}) => ({ cv_versions: 0, current_version: null, targets: 0, confirmed_targets: 0, recruiter_visibility: false, original_storage_available: false, next_step: step, ...extra });
 const SOURCE = "Backend Developer\nRequired qualifications:\n- Python\n- Docker\n- Fluent English\nPreferred qualifications:\n- Kubernetes\n- FastAPI\n";
 const span = (quote: string) => {
@@ -138,7 +138,10 @@ describe("Candidate space", () => {
     expect(upload?.form?.get("file")).toBeInstanceOf(File);
 
     const review = await screen.findByRole("region", { name: "Revoir la version 1" });
-    expect(within(review).getByText("experience could not be reliably identified.")).toBeInTheDocument();
+    // The warning is explained in French, never as the English sentence of the backend (getByText reads non-breaking spaces as spaces).
+    expect(within(review).getByText("Vérifiez ce point avant de valider.")).toBeInTheDocument();
+    expect(within(review).getByText("Nous n'avons pas trouvé votre expérience professionnelle : ajoutez cette information si besoin.")).toBeInTheDocument();
+    expect(within(review).queryByText("experience could not be reliably identified.")).toBeNull();
     const confirm = within(review).getByRole("button", { name: "Confirmer ce profil" });
     expect(confirm).toBeDisabled();
     await user.click(within(review).getByRole("button", { name: "Ajouter : Compétences techniques" }));

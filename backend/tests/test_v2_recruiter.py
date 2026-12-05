@@ -12,6 +12,7 @@ from v2_helpers import csrf, fictional_cv, import_files, login, recruiter_job, r
 
 from app.auth import mailer
 from app.db.models import utcnow
+from app.services.warning_codes import CODES
 from app.worker import run_once
 
 IDENTITY_MARKERS = ["Imported Person", "@example.com", "+212", "Fictional College", "2019", "2022"]
@@ -91,6 +92,10 @@ def test_import_review_anonymous_ranking_and_reasoned_reveal(recruiter, v2_env):
     assert (ranking["groups"], ranking["to_review"]) == ([], 4)  # Unreviewed profiles never enter the ranking.
 
     for item in queue.json():
+        # Each warning keeps its English sentence and gains a stable code with names only.
+        assert [detail["message"] for detail in item["warning_details"]] == item["warnings"]
+        assert [detail["code"] for detail in item["warning_details"]][0] == "extraction_partial"
+        assert all(detail["code"] in CODES and set(detail["params"]) <= {"field", "section"} for detail in item["warning_details"])
         assert unsafe(client, "POST", f"/api/v2/orgs/{org}/profiles/{item['profile_id']}/confirm", {"warnings_acknowledged": True}).status_code == 201
     assert client.get(f"/api/v2/orgs/{org}/jobs/{job}/ranking").json()["pending"] == 4
     run_worker(v2_env)

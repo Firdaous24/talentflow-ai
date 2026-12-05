@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field
 
-from app.api.v2.schemas import Schema, TargetDetail
+from app.api.v2.schemas import ExtractionWarning, Schema, TargetDetail
 from app.models.job import JobAnalyzeRequest, QualificationProfile, RequirementComparison, TechnicalEvidence
 
 JobStatus = Literal["draft", "open", "closed"]
@@ -98,6 +98,8 @@ class ReviewItem(Schema):
     page_count: int
     qualifications: QualificationProfile
     warnings: list[str]
+    # The same warnings with their stable codes (see app/services/warning_codes.py).
+    warning_details: list[ExtractionWarning]
     expires_at: datetime
 
 

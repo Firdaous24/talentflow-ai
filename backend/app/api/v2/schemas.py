@@ -10,6 +10,7 @@ from app.models.candidate import CandidateProfile, CVParsingResponse
 from app.models.candidate import Schema as BaseSchema
 from app.models.job import JobAnalysisResponse, RequirementComparison, ReviewedRequirement, TechnicalEvidence
 from app.services.coverage import CoverageCounts, FieldChange, Gap, SectionDiff
+from app.services.warning_codes import describe as describe_warning
 
 
 class Schema(BaseSchema):
@@ -188,11 +189,32 @@ class CVVersionSummary(Schema):
     current: bool
 
 
+class ExtractionWarning(Schema):
+    """One extraction warning for a translated interface: a stable code with its parameters
+    (field or section names only, never a CV value) and the original English sentence, shown as
+    is when the code is ``unrecognized`` or unknown to the client."""
+
+    code: str
+    params: dict[str, str]
+    message: str
+
+
+def extraction_warnings(messages: list[str]) -> list[ExtractionWarning]:
+    result = []
+    for message in messages:
+        code, params = describe_warning(message)
+        result.append(ExtractionWarning(code=code, params=params, message=message))
+    return result
+
+
 class CVVersionDetail(CVVersionSummary):
-    """The owner's own version: original extraction (with warnings and evidence) and reviewed profile."""
+    """The owner's own version: original extraction (with warnings and evidence) and reviewed profile.
+    ``warning_details`` carries the same warnings as ``parsed.parsing_metadata.warnings``, in the
+    same order, with their codes."""
 
     parsed: CVParsingResponse
     reviewed_profile: CandidateProfile | None
+    warning_details: list[ExtractionWarning]
 
 
 class CVReviewRequest(Schema):

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { ArrowRight, Check, CircleHelp, Info, Minus } from "lucide-react";
 import { Passage, passageContext, spanMatches } from "../../components/EvidencePassage";
 import { Badge, StatusPill } from "../../components/ui";
@@ -36,12 +37,23 @@ export function JobSide({ evidence, source }: { evidence: RequirementEvidence; s
   );
 }
 
+/** The CV field of a piece of evidence in words (`experience.0.description` → "Experience 1 · Description"); an unknown path stays as is. */
+export function cvFieldLabel(path: string, t: TFunction, exists: (key: string) => boolean): string {
+  const match = /^([a-z_]+)\.(\d+)\.([a-z_]+)(?:\.\d+)?$/.exec(path);
+  if (!match) return path;
+  const [, section, index, field] = match;
+  const sectionKey = `candidate.profile.sections.${section}`;
+  const fieldKey = `candidate.coverage.fieldNames.${field}`;
+  if (!exists(sectionKey) || !exists(fieldKey)) return path;
+  return t("candidate.coverage.fieldPath", { section: t(sectionKey), number: Number(index) + 1, field: t(fieldKey) });
+}
+
 export function CvSide({ evidence }: { evidence: CandidateRequirementEvidence }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const span = evidence.excerpt && spanMatches(evidence.quote, evidence.excerpt.start, evidence.excerpt.end, evidence.excerpt.quote) ? evidence.excerpt : undefined;
   return (
     <figure className="evidence-doc cv">
-      <figcaption className="evidence-doc-head"><span>{t("candidate.coverage.cvField", { field: evidence.field })}</span><Offsets start={span?.start} end={span?.end} /></figcaption>
+      <figcaption className="evidence-doc-head"><span>{t("candidate.coverage.cvField", { field: cvFieldLabel(evidence.field, t, (key) => i18n.exists(key)) })}</span><Offsets start={span?.start} end={span?.end} /></figcaption>
       <Passage parts={span ? passageContext(evidence.quote, span.start, span.end) : undefined}>
         <blockquote className="evidence-hit">{span ? span.quote : evidence.quote}</blockquote>
       </Passage>

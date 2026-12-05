@@ -42,7 +42,7 @@ from app.api.v2.recruiter_schemas import (
     RevealRequest,
     ReviewItem,
 )
-from app.api.v2.schemas import RequirementsUpdate
+from app.api.v2.schemas import RequirementsUpdate, extraction_warnings
 from app.api.v2.spaces import own_membership
 from app.auth.ratelimit import IMPORT_BATCHES_PER_ORGANIZATION, JOB_ANALYSES_PER_ACCOUNT, limiter
 from app.auth.security import new_token
@@ -307,7 +307,8 @@ def review_queue(organization_id: uuid.UUID, job_id: uuid.UUID, user: User = Rec
             raise unreadable(error) from error
         result.append(ReviewItem(
             profile_id=profile.id, batch_id=item.batch_id, position=item.position, page_count=version.page_count,
-            qualifications=coverage.qualification_projection(parsed.candidate), warnings=parsed.parsing_metadata.warnings, expires_at=profile.expires_at,
+            qualifications=coverage.qualification_projection(parsed.candidate), warnings=parsed.parsing_metadata.warnings,
+            warning_details=extraction_warnings(parsed.parsing_metadata.warnings), expires_at=profile.expires_at,
         ))
     return result
 
