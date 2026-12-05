@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 from app.models.job import JobSkill
-from app.services.extraction import TECHNOLOGIES
+from app.services.extraction import TECHNOLOGIES, everyday_use
 
 
 def norm(value: str) -> str:
@@ -58,6 +58,8 @@ def alias_matches(text: str, technical_context: bool = False):
             for alias in aliases:
                 normalized_alias = norm(alias)
                 for match in re.finditer(r"(?<![\w+#])" + re.escape(normalized_alias) + r"(?![\w+#])", cleaned):
+                    if everyday_use(normalized_alias, cleaned, match.start(), match.end()):
+                        continue
                     if normalized_alias == "gcp" and re.search(r"\b(?:clinical|clinique\w*|good clinical practice|bonnes? pratiques? cliniques?)\b", cleaned):
                         continue
                     if normalized_alias == "airflow" and re.search(r"\b(?:ventilation|hvac|air quality|air circulation|wind|aerodynamic\w*|ventil\w*)\b", cleaned):

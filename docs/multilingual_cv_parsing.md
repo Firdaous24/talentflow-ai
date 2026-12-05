@@ -42,6 +42,31 @@ Unlabeled degree/role/project anchors, delimiters, local line order and date ran
 
 The controlled vocabulary includes the requested programming languages, frameworks/databases, data tools, RAG/GraphRAG/LLMs, knowledge graphs and model tooling. Matches are deduplicated mentions, not verified proficiency. Global skills are extracted only from skills sections. Experience/project technologies come from their own entries. GitHub profile links do not by themselves establish a GitHub skill. French and English language names are recognized while source proficiency wording (including B2 and French expressions) is retained.
 
+## Common real-world formats
+
+A manual test with a real CV, which was neither read nor copied, showed formats the rules missed. `tests/real_format_cv.py` reproduces them in a fictional CV generated at test time: invented name and numbers, `example.com` addresses, no date of birth. `tests/test_real_cv_formats.py` holds the regression tests, including one through the candidate-space API; 19 of its 42 tests fail on the previous code, the others guard behaviour that already held.
+
+- **Profile links.** LinkedIn or GitHub often shows a bare handle (`ines-exemple`) while the URL lives in a PDF link annotation.
+  - `extract_pdf` now keeps the web links of each page (`PDFText.links`, from `page.get_links()`), as written and never fetched.
+  - A link is used only when it sits on a line of the contact area (header or contact section), and only for a profile URL (`linkedin.com/in/…`, `github.com/<account>`); a link in a project or an experience is ignored.
+  - A URL written in the contact text still wins. Two different profile links stay unresolved, with the usual « multiple contact values » warning.
+  - The evidence keeps the origin: `method: "link"`, the URI as quote, the link id, its page and area.
+- **Phone numbers.** International numbers with a one-digit area code (`+212 6 12 34 56 78`, `+33 6 12 34 56 78`) are recognized. The earlier formats are unchanged.
+- **Date of birth.** A header line such as « Né(e) le … », « Date de naissance », « Date of birth » or « Born on » is left out of the contact area. It never becomes a field, a phone number or evidence, and it never reaches the comparison projection. It already was not extracted; the rule and its tests make it explicit.
+- **Languages on one line.**
+  - Entries are split on `|`, `;` and `•`. A comma splits only between several language names, so « Anglais : B2, TOEIC 850 » stays one entry.
+  - Levels are kept as written, never scored: « Arabe : langue maternelle », « Anglais – C1 », « Anglais (courant) ».
+  - Amazigh, Tamazight and Berbère are recognized.
+- **Skills dictionary.**
+  - Every technology of the manual test was already in the dictionary except Spring Boot, which is added.
+  - Two French false positives found during the audit are fixed: « Tableau de bord » and « tableau des effectifs » no longer give the Tableau tool, and « vue d'ensemble », « en vue de » and « point de vue » no longer give Vue.js. Tool lists (« Power BI, Tableau », « React, Vue ») keep matching.
+  - The same exceptions apply to the job analyzer, which shares the dictionary.
+  - A mention still never establishes proficiency.
+- **Checked, already correct.**
+  - Column subtitles (« Intelligence Artificielle », « Data & Business Intelligence ») and isolated words (« analyse et visualisation de données ») become neither skills nor warnings.
+  - French abbreviated months on title rows (« Fév. 2026 – Août 2026 », « Juil. », « Sept. ») are read, with the employer on the next line.
+  - Icon glyphs in front of the contact values, whether symbols or private-use code points, hide nothing.
+
 ## Evidence and review
 
 Each attributed field has a dotted path, source quote, source ID, page, optional bounding box, method, and an uncertainty flag. Dates can cite their original French expression and dictionary aliases cite the actual mention. Multiline descriptions may have multiple source references. Missing or unattributed fields remain reviewable rather than receiving fabricated evidence. Font/header/layout interpretations are marked uncertain; explicit labels and dictionary mentions are attributed without implying independently verified truth.

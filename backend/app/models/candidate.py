@@ -101,7 +101,8 @@ class FieldEvidence(Schema):
     source_id: str
     page: int = Field(ge=1, le=10)
     bbox: tuple[float, float, float, float] | None = None
-    method: Literal['labeled', 'header', 'layout', 'dictionary', 'llm']
+    # 'link': the URI of a PDF link annotation in the contact area (the visible text shows a handle).
+    method: Literal['labeled', 'header', 'layout', 'dictionary', 'llm', 'link']
     uncertain: bool = True
 
 
