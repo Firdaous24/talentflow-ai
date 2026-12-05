@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { FileStack, ListChecks, Trash2 } from "lucide-react";
 import { Skeleton } from "../../components/ui";
 import { Notice } from "../shared";
+import { ExtractionWarningSummary, withCodes } from "../WarningSummary";
 import { formatDate } from "../candidate/shared";
 import type { Failure } from "../candidate/shared";
 import { recruiterApi } from "./api";
@@ -170,10 +171,9 @@ function ReviewCard({ org, item, onDone }: { org: string; item: ReviewItem; onDo
       <h3>{label}</h3>
       <Qualifications item={item} />
       {item.warnings.length > 0 && (
-        <details className="review-warnings">
-          <summary>{t("recruiter.review.warnings")} ({item.warnings.length})</summary>
-          <ul>{item.warnings.map((warning, index) => <li key={index} lang="en" dir="ltr">{warning}</li>)}</ul>
-        </details>
+        <div className="review-warnings">
+          <ExtractionWarningSummary warnings={withCodes(item.warning_details, item.warnings)} audience="recruiter" />
+        </div>
       )}
       <label className="check">
         <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />

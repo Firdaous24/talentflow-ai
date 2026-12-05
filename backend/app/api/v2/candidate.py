@@ -37,6 +37,7 @@ from app.api.v2.schemas import (
     TargetDetail,
     TargetSummary,
     VersionReference,
+    extraction_warnings,
 )
 from app.auth.ratelimit import CV_UPLOADS_PER_ACCOUNT, JOB_ANALYSES_PER_ACCOUNT, limiter
 from app.core.config import Settings
@@ -119,7 +120,10 @@ def detail(db: Session, master: bytes, version: CVVersion) -> CVVersionDetail:
         parsed, reviewed = store.read_parsed(master, version), store.read_reviewed(master, version)
     except DecryptionFailed as error:
         raise unreadable(error) from error
-    return CVVersionDetail(**summary(version, latest.number if latest else version.number).model_dump(), parsed=parsed, reviewed_profile=reviewed)
+    return CVVersionDetail(
+        **summary(version, latest.number if latest else version.number).model_dump(), parsed=parsed, reviewed_profile=reviewed,
+        warning_details=extraction_warnings(parsed.parsing_metadata.warnings),
+    )
 
 
 def require_current(db: Session, version: CVVersion) -> None:

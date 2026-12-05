@@ -9,6 +9,7 @@ import type { CVVersionSummary } from "../../auth/api";
 import { Badge, Skeleton } from "../../components/ui";
 import type { CandidateProfile } from "../../types";
 import { Notice, useDocumentTitle } from "../shared";
+import { ExtractionWarningSummary, withCodes } from "../WarningSummary";
 import { candidateApi } from "./api";
 import type { CVDiff, CVVersionDetail } from "./api";
 import { ProfileEditor, normalizeProfile } from "./ProfileEditor";
@@ -111,7 +112,7 @@ function Review({ detail, onSaved }: { detail: CVVersionDetail; onSaved: (detail
   const [message, setMessage] = useState<"saved" | "confirmed" | null>(null);
   const [failure, setFailure] = useState<Failure>(null);
   const readOnly = !detail.current;
-  const warnings = detail.parsed.parsing_metadata.warnings;
+  const warnings = withCodes(detail.warning_details, detail.parsed.parsing_metadata.warnings);
 
   async function run(action: "save" | "confirm") {
     setBusy(true);
@@ -148,12 +149,7 @@ function Review({ detail, onSaved }: { detail: CVVersionDetail; onSaved: (detail
       )}
       <div className="cv-warnings">
         <h3>{t("candidate.cv.warningsTitle")}</h3>
-        <p className="subtle">{t("candidate.cv.warningsNote")}</p>
-        {warnings.length ? (
-          <ul>{warnings.map((warning, index) => <li key={index} lang="en" dir="ltr">{warning}</li>)}</ul>
-        ) : (
-          <p>{t("candidate.cv.warningsNone")}</p>
-        )}
+        <ExtractionWarningSummary warnings={warnings} audience="candidate" empty={t("candidate.cv.warningsNone")} />
       </div>
       <ProfileEditor value={draft} readOnly={readOnly} onChange={(next) => { setDraft(next); setDirty(true); setMessage(null); }} />
       {!readOnly && (

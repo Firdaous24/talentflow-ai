@@ -149,7 +149,7 @@ describe("Recruiter space", () => {
 
   it("reviews an imported profile on qualifications only, after an acknowledgement", async () => {
     const user = userEvent.setup();
-    let queue = [{ profile_id: "p-9", batch_id: "b-1", position: 4, page_count: 1, expires_at: "2027-02-25T10:00:00Z", warnings: ["experience could not be reliably identified."], qualifications: { education: [{ degree: "BSc", field_of_study: "Computer Science" }], experience: [], technical_skills: [{ name: "Python", category: "programming_language" }], projects: [], certifications: [], languages: [{ name: "English", proficiency: "Fluent" }] } }];
+    let queue = [{ profile_id: "p-9", batch_id: "b-1", position: 4, page_count: 1, expires_at: "2027-02-25T10:00:00Z", warnings: ["experience could not be reliably identified."], warning_details: [{ code: "field_not_identified", params: { field: "experience" }, message: "experience could not be reliably identified." }], qualifications: { education: [{ degree: "BSc", field_of_study: "Computer Science" }], experience: [], technical_skills: [{ name: "Python", category: "programming_language" }], projects: [], certifications: [], languages: [{ name: "English", proficiency: "Fluent" }] } }];
     const calls = server(recruiter, jobHandlers({
       "GET /api/v2/orgs/o-1/jobs/j-1/review-queue": () => [200, queue],
       "POST /api/v2/orgs/o-1/profiles/p-9/confirm": () => {
@@ -161,6 +161,9 @@ describe("Recruiter space", () => {
     const item = await screen.findByRole("listitem", { name: "Profil importé n°4" });
     expect(item).toHaveTextContent("Python");
     expect(item).toHaveTextContent("BSc · Computer Science");
+    expect(within(item).getByText("Vérifiez ce point avant de confirmer le profil.")).toBeInTheDocument();
+    expect(within(item).getByText("Le CV ne mentionne pas l'expérience professionnelle.")).toBeInTheDocument();
+    expect(item).not.toHaveTextContent("could not be reliably identified");
     const confirm = within(item).getByRole("button", { name: "Confirmer pour le classement" });
     expect(confirm).toBeDisabled();
     await user.click(within(item).getByRole("checkbox", { name: "J'ai relu ce profil et ses avertissements." }));
