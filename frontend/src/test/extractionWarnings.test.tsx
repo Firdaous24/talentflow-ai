@@ -63,7 +63,7 @@ describe("extraction warnings", () => {
 
     await i18n.changeLanguage("ar");
     const arabic = render(<ExtractionWarningSummary warnings={WARNINGS} audience="candidate" />);
-    expect(screen.getByText("تحقّق من هذه النقاط الـ3 قبل التأكيد.")).toBeInTheDocument();
+    expect(screen.getByText("تحقّق من 3 نقاط قبل التأكيد.")).toBeInTheDocument();
     expect(screen.getByText("عرض التفاصيل")).toBeInTheDocument();
     expect(listItems(arabic.container)).toEqual([
       "القراءة الآلية للسيرة الذاتية جزئية: قد تنقص بعض المعلومات أو تكون في غير موضعها. راجِع كلّ قسم.",
@@ -73,6 +73,25 @@ describe("extraction warnings", () => {
     expect(arabic.container.textContent).not.toMatch(ENGLISH);
     // Western digits in the count, even in Arabic.
     expect(arabic.container.textContent).toContain("3");
+  });
+
+  it("counts the points with the six Arabic plural forms", async () => {
+    await i18n.changeLanguage("ar");
+    const lines = (count: number) => Array.from({ length: count }, (_, index) => warning(`newer_code_${index}`, `Sentence ${index}.`));
+    for (const [count, candidate, recruiter] of [
+      [1, "تحقّق من نقطة واحدة قبل التأكيد.", "تحقّق من نقطة واحدة قبل تأكيد الملف."],
+      [2, "تحقّق من نقطتين قبل التأكيد.", "تحقّق من نقطتين قبل تأكيد الملف."],
+      [3, "تحقّق من 3 نقاط قبل التأكيد.", "تحقّق من 3 نقاط قبل تأكيد الملف."],
+      [11, "تحقّق من 11 نقطة قبل التأكيد.", "تحقّق من 11 نقطة قبل تأكيد الملف."],
+      [100, "تحقّق من 100 نقطة قبل التأكيد.", "تحقّق من 100 نقطة قبل تأكيد الملف."],
+    ] as const) {
+      const own = render(<ExtractionWarningSummary warnings={lines(count)} audience="candidate" />);
+      expect(own.container.querySelector(".warning-summary-lead")).toHaveTextContent(candidate);
+      own.unmount();
+      const imported = render(<ExtractionWarningSummary warnings={lines(count)} audience="recruiter" />);
+      expect(imported.container.querySelector(".warning-summary-lead")).toHaveTextContent(recruiter);
+      imported.unmount();
+    }
   });
 
   it("speaks of the CV, not of « your » CV, to a recruiter", async () => {
