@@ -24,11 +24,23 @@ class CVParsingError(Exception):
 
 
 @dataclass(frozen=True)
+class PDFLink:
+    """A web link annotation: the URI as written in the PDF, where it sits, never fetched."""
+
+    id: str
+    uri: str
+    page: int
+    bbox: tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
 class PDFText:
     text: str
     page_count: int
     warnings: tuple[str, ...] = ()
     lines: tuple[LayoutLine, ...] = ()
+    # Visible text often shows a bare handle ("jane-doe") while the URL lives in a link annotation.
+    links: tuple[PDFLink, ...] = ()
 
 
 def normalize_text(text: str) -> str:
@@ -63,6 +75,7 @@ def extract_pdf(data: bytes) -> PDFText:
                     raise CVParsingError("empty_pdf", "PDF contains no pages.")
                 pages: list[str] = []
                 structured: list[LayoutLine] = []
+                links: list[PDFLink] = []
                 layout_warnings: list[str] = []
                 total = 0
                 for page in document:
@@ -70,6 +83,11 @@ def extract_pdf(data: bytes) -> PDFText:
                     lines, order_notices = reading_order(lines, page.rect.width)
                     text = layout_text(lines)
                     structured.extend(lines)
+                    for index, link in enumerate(page.get_links()):
+                        uri = link.get("uri") or ""
+                        if link.get("kind") == pymupdf.LINK_URI and re.match(r"https?://", uri, re.I) and len(uri) <= 2048:
+                            area = link["from"]
+                            links.append(PDFLink(f"p{page.number + 1}-link{index}", uri.strip(), page.number + 1, (area.x0, area.y0, area.x1, area.y1)))
                     layout_warnings.extend([*notices, *order_notices])
                     total += len(text)
                     if total > MAX_TEXT_CHARACTERS:
@@ -78,7 +96,7 @@ def extract_pdf(data: bytes) -> PDFText:
                 if not any(pages):
                     raise CVParsingError("no_extractable_text", "PDF contains no extractable text; OCR is not supported.")
                 warnings = ("Some pages contain no extractable text; OCR is not supported.",) if not all(pages) else ()
-                return PDFText("\n\f\n".join(pages), document.page_count, tuple(dict.fromkeys([*warnings, *layout_warnings])), tuple(structured))
+                return PDFText("\n\f\n".join(pages), document.page_count, tuple(dict.fromkeys([*warnings, *layout_warnings])), tuple(structured), tuple(links))
         except CVParsingError:
             raise
         except (RuntimeError, ValueError, pymupdf.FileDataError) as error:

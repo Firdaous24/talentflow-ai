@@ -3,6 +3,16 @@
 Detailed delivery history and the validation recorded at each milestone. The [README](../README.md) describes the current state.
 Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space), `v0.10.0` (recruiter space) `v0.11.0` (pipeline, comparison and reports), `v0.12.0` (discovery, recommendations and notifications) and `v1.0.0-rc.1` (compliance, hardening and Arabic; release notes in [RELEASE_NOTES_1.0.0-rc.1.md](RELEASE_NOTES_1.0.0-rc.1.md)).
 
+## Unreleased — common real-world CV formats
+
+Found in a manual test with a real CV, which was neither read nor copied. A fictional CV generated at test time now reproduces its formats. Details: [multilingual_cv_parsing.md](multilingual_cv_parsing.md#common-real-world-formats).
+
+- **Profile links.** LinkedIn and GitHub URLs are read from the PDF link annotations of the contact area only, with evidence of origin (`method: "link"`).
+- **Phone and date of birth.** International numbers with a one-digit area code are recognized. A date-of-birth line is explicitly left out of the contact area.
+- **Languages.** A line listing several languages is split (`|`, `;`, `•`, and `,` between language names), and levels in parentheses are accepted.
+- **Skills.** Spring Boot is added. « tableau de bord / des … » and « vue d'ensemble / en vue de / point de vue » no longer count as Tableau or Vue.js, in CVs and job posts.
+- **Tests.** 42 regression tests, 19 of which fail on the previous code. The accuracy evaluations give identical results; only the file fingerprints in their output change.
+
 ## Unreleased — extraction warnings in plain words
 
 Found in manual testing: the extraction warnings of the candidate's CV review (and of the recruiter's review queue) showed the English sentences of the backend in a French or Arabic interface. Details: [extraction_warning_codes.md](extraction_warning_codes.md).

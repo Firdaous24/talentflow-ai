@@ -74,7 +74,8 @@ export interface FieldEvidence {
   source_id: string;
   page: number;
   bbox: [number, number, number, number] | null;
-  method: "labeled" | "header" | "layout" | "dictionary" | "llm";
+  /** "link": the URI of a PDF link annotation in the contact area (the visible text shows a handle). */
+  method: "labeled" | "header" | "layout" | "dictionary" | "llm" | "link";
   uncertain: boolean;
 }
 export interface ExtractionConfig {
