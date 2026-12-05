@@ -27,7 +27,7 @@ function server() {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const path = new URL(url, "http://localhost").pathname;
     if (path === "/api/v2/auth/csrf") return new Response(JSON.stringify({ csrf_token: "csrf" }), { status: 200, headers: { "Content-Type": "application/json" } });
-    if (path === "/api/v1/health") return new Response(JSON.stringify({ status: "ok", service: "talentflow-ai", version: "1.0.0-rc.1" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (path === "/api/v1/health") return new Response(JSON.stringify({ status: "ok", service: "talentflow-ai", version: "1.0.0-rc.2" }), { status: 200, headers: { "Content-Type": "application/json" } });
     return new Response(JSON.stringify({ detail: { code: "not_authenticated", message: "Sign in." } }), { status: 401, headers: { "Content-Type": "application/json" } });
   }));
 }

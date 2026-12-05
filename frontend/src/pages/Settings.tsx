@@ -102,7 +102,7 @@ export function Settings() {
           <dl className="info-list">
             <div>
               <dt>Version</dt>
-              <dd>1.0.0-rc.1</dd>
+              <dd>1.0.0-rc.2</dd>
             </div>
             <div>
               <dt>Extraction engine</dt>

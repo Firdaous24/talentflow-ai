@@ -41,7 +41,7 @@ async def lifespan(application: FastAPI):
 
 app = FastAPI(
     title="TalentFlow AI",
-    version="1.0.0-rc.1",
+    version="1.0.0-rc.2",
     description="AI-powered recruitment intelligence platform API.",
     docs_url="/docs",
     lifespan=lifespan,
