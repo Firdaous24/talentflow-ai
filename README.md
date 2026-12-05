@@ -335,7 +335,6 @@ talentflow-ai/
 ├── docker-compose.yml           # db, migrate, backend, worker, mailpit, frontend
 ├── compose.dev.yaml / compose.test.yaml / compose.e2e.yaml
 ├── .env.example
-├── CLAUDE.md                    # Guide for coding agents
 └── README.md
 ```
 

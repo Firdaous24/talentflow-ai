@@ -48,6 +48,3 @@ Thumbs.db
 # Candidate documents must never be committed (tests generate fictional PDFs at runtime).
 *.pdf
 *.docx
-
-# Local guide for coding assistants (kept on disk, not versioned)
-CLAUDE.md

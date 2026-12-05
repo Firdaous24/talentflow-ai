@@ -320,7 +320,7 @@ Principe : de petites tâches, chacune vérifiable par une commande. Aucune ne d
 
 ---
 
-## Annexe — Proposition de `CLAUDE.md` (non créé)
+## Annexe — Proposition de guide de projet (non créé)
 
 ```markdown
 # TalentFlow AI — instructions pour agents
