@@ -57,8 +57,6 @@ zstandard==0.25.0
 # Phase 6 account platform, resolved in the same Linux Python 3.11 image with
 # every pre-existing locked version constrained and unchanged (2026-11-27).
 alembic==1.20.1
-argon2-cffi==25.1.0
-argon2-cffi-bindings==26.2.0
 cffi==2.1.1
 Mako==1.4.3
 MarkupSafe==3.0.4
@@ -70,3 +68,7 @@ SQLAlchemy==2.1.9
 # Phase 7 candidate space (CV encryption), resolved in the same Linux Python 3.11
 # image with every pre-existing locked version constrained and unchanged (2026-11-27).
 cryptography==50.0.2
+
+# Identity with Clerk (ADR 0001): PyJWT replaces argon2-cffi, resolved in the same Linux
+# Python 3.11 image with every other locked version constrained and unchanged (2026-12-06).
+PyJWT==2.15.1

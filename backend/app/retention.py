@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.v2.auth import send_mail
+from app.auth.mailer import send_mail
 from app.core.config import Settings
 from app.db.models import JobOffer, User
 from app.storage import accounts

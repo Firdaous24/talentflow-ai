@@ -22,8 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.api.v2.auth import enforce
-from app.api.v2.deps import DbDep, SettingsDep, api_error, audit, current_user, require_role
+from app.api.v2.deps import DbDep, SettingsDep, api_error, audit, current_user, enforce, require_role
 from app.api.v2.schemas import (
     CandidateOverview,
     CoverageReport,

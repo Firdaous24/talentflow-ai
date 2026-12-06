@@ -53,21 +53,38 @@ def database_url() -> URL:
 class Settings:
     database_url: URL
     secret_key: bytes
-    cookie_secure: bool
     app_base_url: str
     email_backend: str
     smtp_host: str
     smtp_port: int
     mail_from: str
+    # Identity with Clerk (ADR 0001). Optional here: without them the worker and the demo still
+    # run, and account routes answer 503 service_not_configured.
+    clerk_publishable_key: str | None = None
+    clerk_secret_key: str | None = None
+    clerk_webhook_secret: str | None = None
+    clerk_api_url: str = "https://api.clerk.com/v1"
+    clerk_authorized_parties: tuple[str, ...] = ()
+    # The backend's rule: a recruiter's request needs a second factor verified in the session.
+    # On in development and test; it can be turned off in production while the Clerk plan does
+    # not include multi-factor authentication (an honest, documented limit: ADR 0001).
+    require_recruiter_mfa: bool = True
 
     @property
-    def session_cookie(self) -> str:
-        # The __Host- prefix requires Secure; plain HTTP local development uses the bare name.
-        return "__Host-tf_session" if self.cookie_secure else "tf_session"
+    def clerk_frontend_api(self) -> str | None:
+        from app.auth.clerk import frontend_api_host
+
+        return frontend_api_host(self.clerk_publishable_key or "")
 
     @property
-    def csrf_cookie(self) -> str:
-        return "__Host-tf_csrf" if self.cookie_secure else "tf_csrf"
+    def clerk_issuer(self) -> str | None:
+        host = self.clerk_frontend_api
+        return f"https://{host}" if host else None
+
+    @property
+    def clerk_jwks_url(self) -> str | None:
+        issuer = self.clerk_issuer
+        return f"{issuer}/.well-known/jwks.json" if issuer else None
 
 
 @lru_cache(maxsize=1)
@@ -78,13 +95,21 @@ def get_settings() -> Settings:
     email_backend = os.environ.get("EMAIL_BACKEND", "smtp").strip().lower()
     if email_backend not in {"smtp", "memory"}:
         raise ConfigurationError("EMAIL_BACKEND must be smtp or memory.")
+    app_base_url = os.environ.get("APP_BASE_URL", "http://localhost:5173").strip().rstrip("/")
+    parties = tuple(item.strip().rstrip("/") for item in os.environ.get("CLERK_AUTHORIZED_PARTIES", "").split(",") if item.strip())
     return Settings(
         database_url=database_url(),
         secret_key=secret.encode("utf-8"),
-        cookie_secure=_flag("SESSION_COOKIE_SECURE", True),
-        app_base_url=os.environ.get("APP_BASE_URL", "http://localhost:5173").strip().rstrip("/"),
+        app_base_url=app_base_url,
         email_backend=email_backend,
         smtp_host=os.environ.get("SMTP_HOST", "mailpit").strip(),
         smtp_port=int(os.environ.get("SMTP_PORT", "1025")),
         mail_from=os.environ.get("MAIL_FROM", "TalentFlow AI <no-reply@talentflow.example>").strip(),
+        # The Vite-style name is accepted too, as Clerk's quickstart writes it.
+        clerk_publishable_key=(os.environ.get("CLERK_PUBLISHABLE_KEY") or os.environ.get("VITE_CLERK_PUBLISHABLE_KEY") or "").strip() or None,
+        clerk_secret_key=os.environ.get("CLERK_SECRET_KEY", "").strip() or None,
+        clerk_webhook_secret=os.environ.get("CLERK_WEBHOOK_SIGNING_SECRET", "").strip() or None,
+        clerk_api_url=os.environ.get("CLERK_API_URL", "https://api.clerk.com/v1").strip().rstrip("/"),
+        clerk_authorized_parties=parties or (app_base_url,),
+        require_recruiter_mfa=_flag("REQUIRE_RECRUITER_MFA", True),
     )

@@ -22,6 +22,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     LargeBinary,
     MetaData,
     SmallInteger,
@@ -41,7 +42,6 @@ LOCALES = ("fr", "en", "ar")
 REPORT_LOCALES = ("fr", "en")
 # Phase 10 adds `notifications`: the explicit, revocable opt-in to in-app notifications.
 CONSENT_PURPOSES = ("processing", "recruiter_visibility", "model_assistance", "marketing", "notifications")
-TOKEN_PURPOSES = ("verify_email", "reset_password")
 ORG_ROLES = ("owner", "member")
 JOB_VISIBILITIES = ("private", "public")
 JOB_STATUSES = ("draft", "open", "closed")
@@ -100,55 +100,23 @@ class User(Timestamped, Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    # Identity is Clerk's (ADR 0001): the only link between the two systems. NULL only for an
+    # account created before Clerk, which can no longer sign in (purge_unlinked_accounts).
+    clerk_user_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     email: Mapped[str] = mapped_column(String(254), unique=True)
-    password_hash: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(String(16))
     locale: Mapped[str] = mapped_column(String(8), server_default="fr")
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=utcnow)
-    # Phase 11: TOTP second factor, mandatory for recruiters. The secret is sealed with the
-    # master key; `mfa_last_step` refuses a code that was already used (replay).
-    mfa_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
-    mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    mfa_last_step: Mapped[int | None] = mapped_column(BigInteger)
     # Phase 11: the 30-day notice before an inactive candidate account is deleted (§5.4).
     inactivity_notice_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    sessions: Mapped[list["AuthSession"]] = relationship(back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
     consents: Mapped[list["Consent"]] = relationship(back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
     memberships: Mapped[list["Membership"]] = relationship(back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
     candidate_profile: Mapped["CandidateProfile | None"] = relationship(back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
 
 
-class AuthSession(Timestamped, Base):
-    """Server-side session. Only the SHA-256 of the cookie token is stored."""
-
-    __tablename__ = "sessions"
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    token_hash: Mapped[bytes] = mapped_column(LargeBinary(32), unique=True)
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    # Phase 11: set once the second factor was checked for this session (recruiters).
-    mfa_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-    user: Mapped[User] = relationship(back_populates="sessions")
-
-
-class EmailToken(Timestamped, Base):
-    """Single-use e-mail verification or password reset token, stored hashed."""
-
-    __tablename__ = "email_tokens"
-    __table_args__ = (CheckConstraint(_in("purpose", TOKEN_PURPOSES), name="purpose"),)
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    purpose: Mapped[str] = mapped_column(String(32))
-    token_hash: Mapped[bytes] = mapped_column(LargeBinary(32), unique=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Consent(Base):
@@ -575,14 +543,23 @@ class Notification(Base):
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class MfaRecoveryCode(Base):
-    """A single-use recovery code for the second factor (phase 11). Only its keyed hash is
-    stored; a used code is kept with `used_at` so that it can never be used again."""
+class WebhookEvent(Base):
+    """A processed Clerk webhook delivery (its Svix message id), kept 24 hours so that a retried
+    delivery is processed once. Holds no personal data."""
 
-    __tablename__ = "mfa_recovery_codes"
+    __tablename__ = "webhook_events"
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    code_hash: Mapped[bytes] = mapped_column(LargeBinary(32), unique=True)
-    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow, index=True)
+
+
+class ClerkDeletion(Base):
+    """Outbox: a Clerk user to delete after a local erasure that could not reach Clerk at once.
+    Only the Clerk user id is kept, until the worker's retry succeeds."""
+
+    __tablename__ = "clerk_deletions"
+
+    clerk_user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=utcnow)
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

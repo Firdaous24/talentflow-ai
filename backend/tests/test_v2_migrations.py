@@ -81,7 +81,7 @@ def test_public_offers_get_a_publication_date_and_downgrade_removes_phase_10_row
         with engine.begin() as connection:
             dated = connection.execute(text("SELECT visibility, published_at = updated_at, published_at IS NULL FROM job_offers ORDER BY visibility")).all()
             assert [tuple(row) for row in dated] == [("private", None, True), ("public", True, False)]
-            user = connection.scalar(text("INSERT INTO users (id, email, password_hash, role) VALUES (gen_random_uuid(), 'legacy@example.com', 'x', 'candidate') RETURNING id"))
+            user = connection.scalar(text("INSERT INTO users (id, email, role) VALUES (gen_random_uuid(), 'legacy@example.com', 'candidate') RETURNING id"))
             connection.execute(text("INSERT INTO consents (id, user_id, purpose, policy_version) VALUES (gen_random_uuid(), :user, 'notifications', 'v'), (gen_random_uuid(), :user, 'processing', 'v')"), {"user": user})
             profile = connection.scalar(text("INSERT INTO candidate_profiles (id, user_id, origin) VALUES (gen_random_uuid(), :user, 'self') RETURNING id"), {"user": user})
             version = connection.scalar(text("INSERT INTO cv_versions (id, candidate_profile_id, number, page_count, extracted_text_enc, parsed_enc) VALUES (gen_random_uuid(), :profile, 1, 1, '\\x00', '\\x00') RETURNING id"), {"profile": profile})
@@ -102,6 +102,39 @@ def test_public_offers_get_a_publication_date_and_downgrade_removes_phase_10_row
         command.upgrade(config, "head")
         with engine.begin() as connection:
             connection.execute(text("TRUNCATE organizations, users CASCADE"))
+
+
+def test_clerk_migration_keeps_legacy_accounts_unlinked_and_is_reversible(engine):
+    """Revision 0008 (ADR 0001) deletes no account and links none by address; going back to 0007
+    gives every account an unusable password, and Clerk-only tables and columns disappear."""
+    config = alembic_config()
+    command.downgrade(config, "0007")
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE users CASCADE"))
+            legacy = connection.scalar(text("INSERT INTO users (id, email, password_hash, role, mfa_enabled_at) VALUES (gen_random_uuid(), 'legacy@example.com', '$argon2id$fictional', 'recruiter', now()) RETURNING id"))
+            connection.execute(text("INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (gen_random_uuid(), :user, '\\x01', now() + interval '1 day')"), {"user": legacy})
+        command.upgrade(config, "0008")
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT email, clerk_user_id FROM users")).all() == [("legacy@example.com", None)]
+        columns = {column["name"] for column in inspect(engine).get_columns("users")}
+        assert "clerk_user_id" in columns and not {"password_hash", "mfa_secret_enc", "mfa_enabled_at", "mfa_last_step"} & columns
+        assert not {"sessions", "email_tokens", "mfa_recovery_codes"} & tables(engine)
+        assert {"webhook_events", "clerk_deletions"} <= tables(engine)
+        with engine.begin() as connection:
+            connection.execute(text("INSERT INTO users (id, email, role, clerk_user_id) VALUES (gen_random_uuid(), 'clerk@example.com', 'candidate', 'user_fictional0001')"))
+        with pytest.raises(IntegrityError), engine.begin() as connection:
+            connection.execute(text("INSERT INTO users (id, email, role, clerk_user_id) VALUES (gen_random_uuid(), 'twice@example.com', 'candidate', 'user_fictional0001')"))
+        command.downgrade(config, "0007")
+        with engine.connect() as connection:
+            assert set(connection.scalars(text("SELECT password_hash FROM users")).all()) == {"!"}
+        assert {"sessions", "email_tokens", "mfa_recovery_codes"} <= tables(engine)
+        assert not {"webhook_events", "clerk_deletions"} & tables(engine)
+        assert "clerk_user_id" not in {column["name"] for column in inspect(engine).get_columns("users")}
+    finally:
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE users CASCADE"))
 
 
 def test_models_and_migrations_do_not_drift(engine):
@@ -126,10 +159,10 @@ def test_constraints_reject_unknown_roles_and_duplicate_active_consents(engine):
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE users CASCADE"))
     with pytest.raises(IntegrityError), engine.begin() as connection:
-        connection.execute(text("INSERT INTO users (id, email, password_hash, role) VALUES (gen_random_uuid(), 'x@example.com', 'h', 'superuser')"))
+        connection.execute(text("INSERT INTO users (id, email, role) VALUES (gen_random_uuid(), 'x@example.com', 'superuser')"))
     with pytest.raises(IntegrityError), engine.begin() as connection:
-        connection.execute(text("INSERT INTO users (id, email, password_hash, role) VALUES (gen_random_uuid(), 'Upper@Example.com', 'h', 'candidate')"))
+        connection.execute(text("INSERT INTO users (id, email, role) VALUES (gen_random_uuid(), 'Upper@Example.com', 'candidate')"))
     with pytest.raises(IntegrityError), engine.begin() as connection:
-        user = connection.scalar(text("INSERT INTO users (id, email, password_hash, role) VALUES (gen_random_uuid(), 'c@example.com', 'h', 'candidate') RETURNING id"))
+        user = connection.scalar(text("INSERT INTO users (id, email, role) VALUES (gen_random_uuid(), 'c@example.com', 'candidate') RETURNING id"))
         for _ in range(2):
             connection.execute(text("INSERT INTO consents (id, user_id, purpose, policy_version) VALUES (gen_random_uuid(), :user, 'marketing', 'v1')"), {"user": user})

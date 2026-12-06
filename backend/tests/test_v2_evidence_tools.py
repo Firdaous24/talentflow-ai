@@ -177,7 +177,7 @@ def test_pdf_report_is_rendered_by_the_worker_exact_anonymous_and_sealed(ranked,
         assert run_once(session, now=utcnow() + timedelta(days=29))["expired_reports"] == 0
         assert run_once(session, now=utcnow() + timedelta(days=31))["expired_reports"] == 3
     engine.dispose()
-    assert login(client, "evidence@example.com").status_code == 200  # The simulated clock also purged the session.
+    assert login(client, "evidence@example.com").status_code == 200  # A fresh session token after the simulated clock.
     assert client.get(f"/api/v2/orgs/{org}/reports/{report['id']}").status_code == 404
 
 

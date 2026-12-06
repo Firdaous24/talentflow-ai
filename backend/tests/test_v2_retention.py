@@ -4,6 +4,7 @@ and offers closed for 6 months. Every pass that purged something is audited with
 
 from datetime import UTC, datetime, timedelta
 
+import clerk_fake
 import pytest
 from conftest import new_v2_client
 from sqlalchemy import create_engine, func, select, text, update
@@ -60,6 +61,7 @@ def test_the_notice_is_sent_after_11_months_of_inactivity_and_only_once(v2_clien
 def test_an_account_is_deleted_only_30_days_after_its_notice(v2_client, v2_env):
     """Even when the worker was stopped for months: first the notice, then 30 days, then the deletion."""
     registered_candidate(v2_client, 1, ["Python", "Docker"])
+    subject = clerk_fake.CLERK.by_email("registered1@example.com")
     now = utcnow()
     with db(v2_env) as session:
         last_active(session, "registered1@example.com", months_before(now, 14))
@@ -69,6 +71,7 @@ def test_an_account_is_deleted_only_30_days_after_its_notice(v2_client, v2_env):
         assert session.scalar(select(func.count()).select_from(CVVersion)) == 1
         assert run_once(session, now=now + timedelta(days=30, minutes=1))["inactive_accounts"] == 1
         assert session.scalar(select(User).where(User.email == "registered1@example.com")) is None
+        assert clerk_fake.CLERK.deleted == [subject]  # And the Clerk user (ADR 0001), from the outbox.
         # Complete deletion (§5.3): CV versions and their data keys go with the account.
         assert session.scalar(select(func.count()).select_from(CVVersion)) == 0
         assert session.scalar(select(func.count()).select_from(CVDataKey)) == 0

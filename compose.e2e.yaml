@@ -1,11 +1,12 @@
-# End-to-end runs only: raises the in-memory sign-up and sign-in limits per client, so the
-# Chromium scripts (which all come from the same address) can run back to back without
-# restarting the backend. The production values stay the defaults in
+# End-to-end runs only: raises the in-memory onboarding limit per client (sign-up and sign-in
+# are Clerk's, ADR 0001), so the Chromium scripts (which all come from the same address) can
+# run back to back without restarting the backend; and accepts the session tokens of the
+# Chromium container, which reaches the interface as host.docker.internal. The production values stay the defaults in
 # backend/app/auth/ratelimit.py; never use this file outside a local E2E session.
 #   docker compose -f docker-compose.yml -f compose.e2e.yaml up -d --wait backend
 # Restore the defaults afterwards with: docker compose up -d --wait backend
 services:
   backend:
     environment:
-      RATE_LIMIT_REGISTRATIONS_PER_CLIENT: "500/3600"
-      RATE_LIMIT_LOGIN_ATTEMPTS_PER_CLIENT: "300/60"
+      RATE_LIMIT_ONBOARDINGS_PER_CLIENT: "500/3600"
+      CLERK_AUTHORIZED_PARTIES: "http://localhost:5173,http://host.docker.internal:5173"

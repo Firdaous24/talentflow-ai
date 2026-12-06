@@ -12,8 +12,14 @@ x-database-environment: &database-environment
 x-application-environment: &application-environment
   <<: *database-environment
   TALENTFLOW_SECRET_KEY: ${TALENTFLOW_SECRET_KEY:?Generate TALENTFLOW_SECRET_KEY in .env (see .env.example)}
-  SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
   APP_BASE_URL: ${APP_BASE_URL:-http://localhost:5173}
+  # Identity with Clerk (ADR 0001). The publishable key names the instance (its JWKS); the
+  # secret key reads a verified address at onboarding, deletes users and reconciles daily.
+  CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:-${VITE_CLERK_PUBLISHABLE_KEY:?Set CLERK_PUBLISHABLE_KEY in .env (see .env.example)}}
+  CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:?Set CLERK_SECRET_KEY in .env (see .env.example)}
+  CLERK_WEBHOOK_SIGNING_SECRET: ${CLERK_WEBHOOK_SIGNING_SECRET:-}
+  CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:-}
+  REQUIRE_RECRUITER_MFA: ${REQUIRE_RECRUITER_MFA:-true}
   TALENTFLOW_ALLOWED_HOSTS: ${TALENTFLOW_ALLOWED_HOSTS:-}
   EMAIL_BACKEND: smtp
   SMTP_HOST: mailpit
@@ -44,6 +50,10 @@ services:
       target: runtime
       args:
         VITE_API_BASE_URL: ""
+    environment:
+      # Public by design (sent to browsers), but still read from .env only: never in the image.
+      # Accepts the Vite-style name too (VITE_CLERK_PUBLISHABLE_KEY), as set by Clerk's quickstart.
+      CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:-${VITE_CLERK_PUBLISHABLE_KEY:?Set CLERK_PUBLISHABLE_KEY in .env (see .env.example)}}
     ports:
       - "127.0.0.1:5173:8080"
     depends_on:
@@ -99,8 +109,9 @@ services:
         condition: service_healthy
     restart: "no"
 
-  # Work queue (bulk-import parsing and match computation, polled every 2 s) and the
-  # hourly retention pass (imported CVs after 90 days, sessions, tokens, audit, orphan files).
+  # Work queue (bulk-import parsing and match computation, polled every 2 s), the hourly
+  # retention pass (imported CVs after 90 days, audit, orphan files, Clerk deletions) and the
+  # daily reconciliation with Clerk.
   worker:
     <<: *hardening
     image: talentflow-ai-backend:local

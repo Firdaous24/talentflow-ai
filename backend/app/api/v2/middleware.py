@@ -1,22 +1,15 @@
-"""CSRF enforcement and response headers for every /api/v2 route (and the demo's /api/v1 headers).
+"""Response headers for every /api/v2 route (and the demo's /api/v1 headers).
 
-Any unsafe method (POST, PUT, PATCH, DELETE) must carry `X-CSRF-Token`, the
-signed double-submit token from GET /api/v2/auth/csrf bound to the CSRF cookie
-and to the current session. A missing or invalid token answers 403
-`csrf_failed` before any route code runs, signed in or not.
+No CSRF token since ADR 0001: /api/v2 authenticates with `Authorization: Bearer <Clerk session
+token>` only, never with a cookie, so a cross-site request carries no credential. The
+`Host`/`Origin` boundary (`app.api.local_boundary`) still applies before any route.
 """
 
-from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
-from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-
-from app.auth.security import csrf_valid
-from app.core.config import ConfigurationError, get_settings
 
 PREFIX = "/api/v2/"
 DEMO_PREFIX = "/api/v1/"
-SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # Phase 11: an API response is data, never a document: nothing in it may load or run.
 API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 SECURITY_HEADERS = {
@@ -61,15 +54,4 @@ class AccountBoundaryMiddleware:
                     headers[name] = value
             await send(message)
 
-        if scope["method"] not in SAFE_METHODS:
-            try:
-                settings = get_settings()
-            except ConfigurationError:
-                settings = None  # The route answers 503 service_not_configured.
-            if settings is not None:
-                request = Request(scope)
-                if not csrf_valid(settings.secret_key, request.cookies.get(settings.csrf_cookie), request.cookies.get(settings.session_cookie), request.headers.get("x-csrf-token")):
-                    response = JSONResponse(status_code=403, content={"detail": {"code": "csrf_failed", "message": "Missing or invalid CSRF token. Reload the page and try again."}})
-                    await response(scope, receive, send_with_headers)
-                    return
         await self.app(scope, receive, send_with_headers)

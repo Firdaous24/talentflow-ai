@@ -161,6 +161,7 @@ def test_the_interface_translates_every_warning_code_and_every_client_error_code
         raised |= {code for status, code in re.findall(r'api_error\(\s*(\d+),\s*"([a-z_]+)"', path.read_text(encoding="utf-8")) if int(status) < 500}
     raised |= set(re.findall(r'CVParsingError\([^)]*?"([a-z_]+)"', (APP / "services" / "pdf.py").read_text(encoding="utf-8")))
     translated = set().union(*(keys.get(space, set()) for space in ("common.errors.codes", "candidate.errors", "candidate.blocked", "applications.errors", "recruiter.errors")))
-    # Codes the account pages answer with their own sentence (validation_error has a generic one).
-    handled = {"too_many_attempts", "validation_error"}
+    # Codes the account pages answer with their own sentence (validation_error has a generic one);
+    # invalid_webhook only ever answers Clerk's servers (ADR 0001), never a page.
+    handled = {"too_many_attempts", "validation_error", "invalid_webhook"}
     assert raised - translated - handled == set()

@@ -19,8 +19,11 @@ PROTECTED = {
     "organizations", "memberships", "job_offers", "candidate_profiles", "cv_versions", "cv_data_keys", "import_batches", "import_items",
     "matches", "pipeline_stages", "pipeline_events", "evidence_reports", "workflow_runs", "offer_coverages", "discovery_opt_outs", "notifications",
 }
-# Read before any context exists (authentication), or append-only and pseudonymous: no organization data.
-UNPROTECTED = {"users", "sessions", "email_tokens", "consents", "audit_log", "mfa_recovery_codes", "alembic_version"}
+# Read before any context exists (the account), or append-only and pseudonymous: no organization data.
+UNPROTECTED = {"users", "consents", "audit_log", "alembic_version"}
+# Identity bookkeeping (ADR 0001): no organization data either, and only the worker and the
+# webhook (system scope) may read or write it.
+SYSTEM_ONLY = {"webhook_events", "clerk_deletions"}
 
 
 def owner(url: str) -> Session:
@@ -88,8 +91,24 @@ def test_every_table_is_classified_for_row_level_security(v2_env):
     with owner(v2_env) as session:
         rows = session.execute(text("SELECT relname, relrowsecurity FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace")).all()
         policies = {row.tablename for row in session.execute(text("SELECT tablename FROM pg_policies WHERE policyname = 'tenant_isolation'"))}
-    assert {row.relname for row in rows} == PROTECTED | UNPROTECTED  # A new table must be classified here.
-    assert {row.relname for row in rows if row.relrowsecurity} == PROTECTED == policies
+    assert {row.relname for row in rows} == PROTECTED | UNPROTECTED | SYSTEM_ONLY  # A new table must be classified here.
+    assert {row.relname for row in rows if row.relrowsecurity} == PROTECTED | SYSTEM_ONLY
+    assert policies == PROTECTED
+
+
+def test_identity_bookkeeping_is_reachable_in_system_scope_only(v2_env):
+    with owner(v2_env) as session:
+        session.execute(text("INSERT INTO webhook_events (id) VALUES ('msg_fictional')"))
+        session.execute(text("INSERT INTO clerk_deletions (clerk_user_id) VALUES ('user_fictional0001')"))
+        session.commit()
+    for context in ({}, {"user_id": uuid.uuid4()}):
+        with application(**context) as session:
+            assert counts(session, SYSTEM_ONLY) == dict.fromkeys(sorted(SYSTEM_ONLY), 0)
+            with pytest.raises(ProgrammingError, match="row-level security"):
+                session.execute(text("INSERT INTO clerk_deletions (clerk_user_id) VALUES ('user_intruder0001')"))
+            session.rollback()
+    with application(system=True) as session:
+        assert counts(session, SYSTEM_ONLY) == dict.fromkeys(sorted(SYSTEM_ONLY), 1)
 
 
 def test_the_application_runs_as_a_restricted_role(v2_env):

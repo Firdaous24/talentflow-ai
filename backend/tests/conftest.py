@@ -49,7 +49,7 @@ TEST_SECRET = "pytest-only-secret-key-0123456789-abcdefghijklmnop"
 TEST_DATA_KEY = "cHl0ZXN0LW9ubHktZGF0YS1rZXktMzItYnl0ZXMhISE"
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 V2_TABLES = (
-    "audit_log", "consents", "email_tokens", "memberships", "sessions", "organizations", "users",
+    "audit_log", "consents", "memberships", "organizations", "users", "webhook_events", "clerk_deletions",
     "candidate_profiles", "cv_versions", "cv_data_keys", "job_offers", "import_batches", "import_items", "matches",
     "pipeline_stages", "pipeline_events", "evidence_reports", "workflow_runs", "offer_coverages", "discovery_opt_outs", "notifications",
 )
@@ -89,16 +89,29 @@ def migrated_database(database_url: str) -> Iterator[str]:
 
 @pytest.fixture
 def v2_env(monkeypatch: pytest.MonkeyPatch, migrated_database: str, tmp_path: Path) -> Iterator[str]:
-    from app.auth import mailer
+    import clerk_fake
+
+    from app.auth import clerk, mailer
     from app.auth.ratelimit import limiter
     from app.core.config import get_settings
+    from app.storage import identity
     from app.storage.crypto import master_key
 
     monkeypatch.setenv("DATABASE_URL", migrated_database)
     monkeypatch.setenv("TALENTFLOW_SECRET_KEY", TEST_SECRET)
     monkeypatch.setenv("EMAIL_BACKEND", "memory")
-    monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
     monkeypatch.setenv("APP_BASE_URL", "https://localhost")
+    # Clerk (ADR 0001): a fictional instance, test-only secrets, and nothing that reaches Clerk.
+    monkeypatch.setenv("CLERK_PUBLISHABLE_KEY", clerk_fake.PUBLISHABLE_KEY)
+    monkeypatch.delenv("VITE_CLERK_PUBLISHABLE_KEY", raising=False)
+    monkeypatch.setenv("CLERK_SECRET_KEY", "sk_test_pytest-only-never-sent")
+    monkeypatch.setenv("CLERK_WEBHOOK_SIGNING_SECRET", clerk_fake.WEBHOOK_SECRET)
+    monkeypatch.setenv("CLERK_AUTHORIZED_PARTIES", clerk_fake.AUTHORIZED_PARTY)
+    monkeypatch.setenv("REQUIRE_RECRUITER_MFA", "true")
+    monkeypatch.setattr(clerk, "key_source_override", clerk_fake.Keys())
+    clerk_fake.CLERK = clerk_fake.FakeClerk()
+    monkeypatch.setattr(identity, "api_override", clerk_fake.CLERK)
+    identity.forget_totp()
     monkeypatch.setenv("TALENTFLOW_DATA_KEY", TEST_DATA_KEY)
     monkeypatch.setenv("CV_FILES_DIR", str(tmp_path / "cv_files"))
     monkeypatch.delenv("CV_ORIGINAL_STORAGE", raising=False)
@@ -118,7 +131,7 @@ def v2_env(monkeypatch: pytest.MonkeyPatch, migrated_database: str, tmp_path: Pa
 
 
 def new_v2_client() -> TestClient:
-    # HTTPS so the Secure, __Host- prefixed cookies behave exactly as in production.
+    # Identity travels as a bearer token (ADR 0001); HTTPS as in production.
     return TestClient(app, base_url="https://localhost")
 
 

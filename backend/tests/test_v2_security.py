@@ -5,12 +5,11 @@ import uuid
 from pathlib import Path
 
 import pytest
-from argon2 import PasswordHasher, Type
 from fastapi.testclient import TestClient
 
 from app.auth import ratelimit
 from app.auth.ratelimit import RateLimiter, Rule
-from app.auth.security import csrf_token, csrf_valid, hash_password, hash_token, new_token, pseudonym, verify_password
+from app.auth.security import hash_token, new_token, pseudonym
 from app.core.config import ConfigurationError, database_url, get_settings
 from app.db.models import uuid7
 from app.main import app
@@ -40,28 +39,9 @@ def configured_without_database(monkeypatch: pytest.MonkeyPatch):
     """Valid settings pointing at an unreachable database: enough for checks that run before any query."""
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://nobody:nothing@127.0.0.1:9/none")
     monkeypatch.setenv("TALENTFLOW_SECRET_KEY", SECRET.decode())
-    monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
-
-
-def test_argon2id_hash_verifies_and_never_stores_the_password():
-    hashed = hash_password("a long enough passphrase")
-    assert hashed.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
-    assert "a long enough passphrase" not in hashed
-    assert verify_password(hashed, "a long enough passphrase") == (True, False)
-    assert verify_password(hashed, "a long enough passphrasE") == (False, False)
-
-
-def test_weaker_legacy_hash_is_flagged_for_transparent_rehash():
-    legacy = PasswordHasher(time_cost=1, memory_cost=8 * 1024, parallelism=1, type=Type.ID).hash("legacy passphrase 1")
-    assert verify_password(legacy, "legacy passphrase 1") == (True, True)
-
-
-def test_missing_account_and_corrupt_hash_still_fail_closed():
-    assert verify_password(None, "anything at all") == (False, False)
-    assert verify_password("not-a-hash", "anything at all") == (False, False)
 
 
 def test_tokens_are_random_and_only_their_digest_is_stored():
@@ -70,19 +50,6 @@ def test_tokens_are_random_and_only_their_digest_is_stored():
     assert first != second and len(first) >= 43
     assert first_digest == hash_token(first) and len(first_digest) == 32
     assert first.encode() not in first_digest
-
-
-def test_csrf_token_is_bound_to_seed_session_and_secret():
-    anonymous = csrf_token(SECRET, "seed", None)
-    signed_in = csrf_token(SECRET, "seed", "session-token")
-    assert anonymous != signed_in
-    assert csrf_valid(SECRET, "seed", None, anonymous)
-    assert csrf_valid(SECRET, "seed", "session-token", signed_in)
-    assert not csrf_valid(SECRET, "seed", "session-token", anonymous)  # Login changes the token.
-    assert not csrf_valid(SECRET, "other-seed", None, anonymous)
-    assert not csrf_valid(b"another-secret-0123456789abcdefghijk", "seed", None, anonymous)
-    assert not csrf_valid(SECRET, None, None, anonymous)
-    assert not csrf_valid(SECRET, "seed", None, None)
 
 
 def test_pseudonym_is_stable_keyed_and_not_the_identifier():
@@ -117,10 +84,10 @@ def test_rate_limiter_keeps_no_raw_subject():
 
 
 def test_rate_limit_defaults_are_the_documented_policies():
-    assert ratelimit.REGISTRATIONS_PER_CLIENT == (Rule(10, 3600),)
-    assert ratelimit.LOGIN_FAILURES_PER_ACCOUNT == (Rule(5, 60), Rule(20, 3600))
-    assert ratelimit.LOGIN_ATTEMPTS_PER_CLIENT == (Rule(30, 60),)
-    assert ratelimit.EMAILS_PER_ACCOUNT == (Rule(3, 3600),)
+    # Sign-in, sign-up and second-factor attempts are limited by Clerk (ADR 0001).
+    assert ratelimit.ONBOARDINGS_PER_CLIENT == (Rule(10, 3600),)
+    for removed in ("REGISTRATIONS_PER_CLIENT", "LOGIN_FAILURES_PER_ACCOUNT", "LOGIN_ATTEMPTS_PER_CLIENT", "EMAILS_PER_ACCOUNT", "MFA_FAILURES_PER_ACCOUNT"):
+        assert not hasattr(ratelimit, removed), removed
     assert ratelimit.CV_UPLOADS_PER_ACCOUNT == (Rule(20, 60), Rule(100, 86400))
     assert ratelimit.JOB_ANALYSES_PER_ACCOUNT == (Rule(30, 60), Rule(300, 86400))
     assert ratelimit.IMPORT_BATCHES_PER_ORGANIZATION == (Rule(3, 3600),)
@@ -151,7 +118,7 @@ def test_higher_rate_limits_exist_only_in_the_e2e_compose_override():
         assert "RATE_LIMIT_" not in files[name].read_text(encoding="utf-8"), name
     override = files["compose.e2e.yaml"].read_text(encoding="utf-8")
     values = dict(re.findall(r"RATE_LIMIT_([A-Z_]+):\s*\"([^\"]+)\"", override))
-    assert set(values) == {"REGISTRATIONS_PER_CLIENT", "LOGIN_ATTEMPTS_PER_CLIENT"}
+    assert set(values) == {"ONBOARDINGS_PER_CLIENT"}
     for name, value in values.items():
         rules = [Rule(int(limit), float(window)) for limit, window in (part.split("/") for part in value.split(","))]
         defaults = getattr(ratelimit, name)
@@ -189,38 +156,39 @@ def test_database_url_requires_postgresql_and_escapes_assembled_passwords(monkey
 def test_unconfigured_account_api_answers_503_while_the_demo_api_keeps_working(unconfigured):
     with TestClient(app, base_url="http://localhost") as client:
         assert client.get("/api/v1/health").json() == {"status": "ok"}
-        response = client.get("/api/v2/auth/me")
+        response = client.get("/api/v2/me/account")
         assert response.status_code == 503
         assert response.json()["detail"]["code"] == "service_not_configured"
 
 
-def test_unsafe_request_without_csrf_is_refused_before_any_route_code(configured_without_database):
+def test_without_clerk_settings_the_account_api_answers_503_before_any_query(configured_without_database, monkeypatch):
+    for name in ("CLERK_PUBLISHABLE_KEY", "VITE_CLERK_PUBLISHABLE_KEY"):
+        monkeypatch.delenv(name, raising=False)
     with TestClient(app, base_url="https://localhost") as client:
-        for method, path in [("POST", "/api/v2/auth/login"), ("POST", "/api/v2/auth/logout"), ("DELETE", "/api/v2/me"), ("PUT", "/api/v2/me/consents/marketing"), ("PATCH", "/api/v2/me")]:
-            response = client.request(method, path, json={})
-            assert response.status_code == 403, (method, path)
-            assert response.json()["detail"]["code"] == "csrf_failed"
-            assert response.headers["cache-control"] == "no-store"
-        forged = client.post("/api/v2/auth/login", json={}, headers={"X-CSRF-Token": "forged"})
-        assert forged.status_code == 403
+        response = client.get("/api/v2/me/account", headers={"Authorization": "Bearer anything"})
+        assert (response.status_code, response.json()["detail"]["code"]) == (503, "service_not_configured")
 
 
-def test_csrf_endpoint_sets_a_strict_host_prefixed_cookie_and_security_headers(configured_without_database):
+def test_no_cookie_is_ever_set_and_unsafe_methods_are_unauthenticated_without_a_token(configured_without_database, monkeypatch):
+    """ADR 0001: the credential is a bearer token, never a cookie, so there is no CSRF token any
+    more. A state-changing request without a token is unauthenticated (401), before any query."""
+    import clerk_fake
+
+    monkeypatch.setenv("CLERK_PUBLISHABLE_KEY", clerk_fake.PUBLISHABLE_KEY)
+    get_settings.cache_clear()
     with TestClient(app, base_url="https://localhost") as client:
-        response = client.get("/api/v2/auth/csrf")
-        assert response.status_code == 200
-        cookie = response.headers["set-cookie"]
-        assert cookie.startswith("__Host-tf_csrf=")
-        for attribute in ("HttpOnly", "Path=/", "SameSite=strict", "Secure"):
-            assert attribute.lower() in cookie.lower()
-        for header, value in {"x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "cache-control": "no-store"}.items():
-            assert response.headers[header] == value
+        for method, path in [("POST", "/api/v2/onboarding"), ("DELETE", "/api/v2/me"), ("PUT", "/api/v2/me/consents/marketing"), ("PATCH", "/api/v2/me"), ("GET", "/api/v2/me/account")]:
+            response = client.request(method, path, json={}, cookies={"__session": "a-cookie-is-never-a-credential"})
+            assert (response.status_code, response.json()["detail"]["code"]) == (401, "not_authenticated"), (method, path)
+            assert "set-cookie" not in response.headers
+            for header, value in {"x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "cache-control": "no-store"}.items():
+                assert response.headers[header] == value
 
 
 def test_api_responses_forbid_any_content_from_loading_or_running(configured_without_database):
     """Phase 11: an API response is never a document (deny-all CSP), on the platform and the demo alike."""
     with TestClient(app, base_url="https://localhost") as client:
-        for path in ("/api/v2/auth/csrf", "/api/v2/auth/me", "/api/v1/health"):
+        for path in ("/api/v2/me/account", "/api/v1/health"):
             response = client.get(path)
             assert response.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", path
             assert response.headers["x-content-type-options"] == "nosniff", path
@@ -228,14 +196,14 @@ def test_api_responses_forbid_any_content_from_loading_or_running(configured_wit
 
 def test_account_api_keeps_the_local_host_boundary(configured_without_database):
     with TestClient(app, base_url="https://localhost") as client:
-        response = client.get("/api/v2/auth/csrf", headers={"Host": "attacker.example"})
+        response = client.get("/api/v2/me/account", headers={"Host": "attacker.example"})
         assert response.status_code == 403
         assert response.json()["detail"]["code"] == "local_requests_only"
-        response = client.get("/api/v2/auth/csrf", headers={"Origin": "https://attacker.example"})
+        response = client.get("/api/v2/me/account", headers={"Origin": "https://attacker.example"})
         assert response.status_code == 403
 
 
 def test_account_api_bounds_json_bodies(configured_without_database):
     with TestClient(app, base_url="https://localhost") as client:
-        response = client.post("/api/v2/auth/register", content=b"{" + b" " * (1024 * 1024 + 1), headers={"Content-Type": "application/json"})
+        response = client.post("/api/v2/onboarding", content=b"{" + b" " * (1024 * 1024 + 1), headers={"Content-Type": "application/json"})
         assert response.status_code == 413

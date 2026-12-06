@@ -48,7 +48,7 @@ app = FastAPI(
 )
 
 # Last added runs first: CORS -> agents boundary -> /api/v1 + /api/v2 local boundary
-# -> /api/v2 CSRF and headers -> upload limit.
+# -> /api/v2 headers -> upload limit.
 app.add_middleware(UploadLimitMiddleware)
 app.add_middleware(AccountBoundaryMiddleware)
 app.add_middleware(LocalBoundaryMiddleware)

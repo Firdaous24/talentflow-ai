@@ -17,9 +17,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.api.v2.auth import enforce
 from app.api.v2.candidate import MasterKey, unreadable
-from app.api.v2.deps import DbDep, SettingsDep, api_error, audit, require_role
+from app.api.v2.deps import DbDep, SettingsDep, api_error, audit, enforce, require_role
 from app.api.v2.recruiter_schemas import (
     ATTESTATION_VERSION,
     ConfirmImported,

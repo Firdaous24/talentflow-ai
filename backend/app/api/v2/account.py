@@ -4,60 +4,56 @@ from fastapi import APIRouter, Depends, Path, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.v2.auth import account_payload, enforce
 from app.api.v2.deps import (
     PRIVACY_POLICY_VERSION,
     DbDep,
+    Identity,
     SettingsDep,
     api_error,
     audit,
-    current_session,
+    current_identity,
     current_user,
-    mfa_pending,
+    onboarded,
+    require_recent_first_factor,
 )
+from app.api.v2.identity import account_payload
 from app.api.v2.schemas import (
     Account,
     ConsentRecord,
     Consents,
     ConsentState,
     ConsentUpdate,
-    DeleteAccountRequest,
     EditablePurpose,
     UpdateAccountRequest,
 )
-from app.auth.ratelimit import LOGIN_FAILURES_PER_ACCOUNT, limiter
-from app.auth.security import verify_password
 from app.core.config import Settings
-from app.db.models import CONSENT_PURPOSES, AuthSession, Consent, Membership, User, utcnow
+from app.db.models import CONSENT_PURPOSES, Consent, Membership, User, utcnow
 from app.storage import accounts
+from app.storage import identity as identity_store
 
 router = APIRouter(prefix="/me", tags=["Accounts"])
 
 
 @router.patch("", response_model=Account, summary="Update account preferences")
-def update_account(body: UpdateAccountRequest, user: User = Depends(current_user), auth_session: AuthSession = Depends(current_session), db: Session = DbDep) -> Account:
+def update_account(body: UpdateAccountRequest, user: User = Depends(current_user), identity: Identity = Depends(current_identity), db: Session = DbDep, settings: Settings = SettingsDep) -> Account:
     user.locale = body.locale
     db.commit()
-    return account_payload(user, auth_session)
+    return account_payload(user, identity, settings)
 
 
-@router.delete("", status_code=204, summary="Delete the account and its personal data")
-def delete_account(body: DeleteAccountRequest, auth_session: AuthSession = Depends(current_session), db: Session = DbDep, settings: Settings = SettingsDep) -> Response:
-    user = auth_session.user
-    if mfa_pending(auth_session) and user.mfa_enabled_at is not None:  # Never enrolled: the password is the only factor.
-        raise api_error(403, "mfa_required", "Confirm your second factor to continue.")
-    enforce("login-account", user.email, LOGIN_FAILURES_PER_ACCOUNT)
-    valid, _ = verify_password(user.password_hash, body.password)
-    if not valid:
-        limiter.hit("login-account", user.email)
-        raise api_error(403, "reauthentication_failed", "The password is incorrect. The account was not deleted.")
+@router.delete("", status_code=204, summary="Delete the account and its personal data (here and in Clerk)")
+def delete_account(identity: Identity = Depends(current_identity), db: Session = DbDep, settings: Settings = SettingsDep) -> Response:
+    # Erasure never waits for the second factor: a recruiter who enrolled one verified it at sign-in
+    # (Clerk asks for it), and one who never enrolled can still leave. A first factor verified in the
+    # last 10 minutes (Clerk reverification) replaces the password.
+    user = onboarded(identity)
+    require_recent_first_factor(identity)
     originals = accounts.erase(db, settings, user)
     db.commit()
     accounts.remove_files(originals)
-    limiter.reset("login-account", user.email)
-    response = Response(status_code=204)
-    response.delete_cookie(settings.session_cookie, path="/", secure=settings.cookie_secure, httponly=True, samesite="lax")
-    return response
+    # The Clerk user goes now when Clerk answers; otherwise the worker retries (clerk_deletions).
+    identity_store.flush_deletions(db, settings)
+    return Response(status_code=204)
 
 
 def consent_payload(db: Session, user: User) -> Consents:

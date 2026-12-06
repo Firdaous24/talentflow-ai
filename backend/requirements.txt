@@ -8,10 +8,11 @@ PyMuPDF==1.28.2
 python-multipart==0.0.34
 langgraph==1.2.25
 langsmith==0.16.4
-# Phase 6 account platform: PostgreSQL, migrations and password hashing.
+# Phase 6 account platform: PostgreSQL and migrations.
 SQLAlchemy==2.1.9
 psycopg[binary]==3.3.9
 alembic==1.20.1
-argon2-cffi==25.1.0
+# Identity with Clerk (ADR 0001): session tokens checked locally (RS256, JWKS cached).
+PyJWT==2.15.1
 # Phase 7 candidate space: AES-256-GCM envelope encryption of stored CVs.
 cryptography==50.0.2
