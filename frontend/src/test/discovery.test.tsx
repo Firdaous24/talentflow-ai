@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { resetCsrf } from "../auth/api";
 import type { NotificationItem, NotificationKind } from "../auth/api";
 import { i18n } from "../i18n";
 
@@ -62,8 +61,7 @@ const discovery = (entries: { coverage_id: string; alias: number; counts: Return
 function server(account: typeof candidate | typeof recruiter, handlers: Record<string, Handler>): Call[] {
   const calls: Call[] = [];
   const all: Record<string, Handler> = {
-    "GET /api/v2/auth/csrf": () => [200, { csrf_token: "csrf-token" }],
-    "GET /api/v2/auth/me": () => [200, account],
+    "GET /api/v2/me/account": () => [200, account],
     "GET /api/v2/me/consents": () => [200, consents()],
     "GET /api/v2/me/notifications": () => [200, { enabled: false, unread: 0, items: [] }],
     "GET /api/v2/candidate/overview": () => [200, { cv_versions: 1, current_version: null, targets: 0, confirmed_targets: 0, recruiter_visibility: false, original_storage_available: false, next_step: "add_target" }],
@@ -84,7 +82,6 @@ function server(account: typeof candidate | typeof recruiter, handlers: Record<s
 const renderAt = (path: string) => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 
 beforeEach(async () => {
-  resetCsrf();
   await i18n.changeLanguage("fr");
 });
 afterEach(() => {

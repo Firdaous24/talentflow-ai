@@ -64,7 +64,7 @@ Data flow: **PDF CV** → parsed profile with source evidence → human review a
 - **Qualification-only projection.** Comparisons accept education, experience descriptions, skills, projects, certifications and languages only; identity, contact, employer, location and date fields are rejected by the schema.
 - **Real LangGraph interrupt/resume.** A seven-node `StateGraph` pauses at `interrupt()` and continues with `Command(resume=...)` after a human acknowledgment; evidence is verified again before the final report. No simulated progress.
 - **No opaque scores, no automated decisions.** Three statuses only (`documented`, `not_documented`, `needs_review`), with explicit limitations attached to every result; no percentage, gauge or automatic rejection.
-- **Accounts with roles (v0.8.0).** Candidate and recruiter accounts under `/api/v2`: argon2id passwords, server-side `HttpOnly` sessions, CSRF on every unsafe request, rate limits, versioned consents, account deletion and a pseudonymised append-only audit log in PostgreSQL. The `/api/v1` demo stays public and account-free.
+- **Accounts with roles.** Candidate and recruiter accounts under `/api/v2`. Identity (sign-up, sign-in, e-mail verification, sessions, second factor) is delegated to [Clerk](docs/adr/0001-clerk-identity.md); authorization stays here: roles, organisations, row-level security, versioned consents, anonymity, retention, complete deletion and a pseudonymised append-only audit log in PostgreSQL. The `/api/v1` demo stays public and account-free.
 - **Candidate space with encrypted CVs (v0.9.0).** Versioned CVs stored as AES-256-GCM ciphertext only, one data key per version wrapped by a master key from the environment (crypto-shredding on deletion); review, history and diff; private job posts, documentary coverage after both reviews, honest gaps, full export and deletion.
 - **Recruiter space with anonymous ordering (v0.10.0).** Job posts with reviewed criteria, attested bulk import processed by a PostgreSQL work queue, and an anonymous strict lexicographic ordering by documented criteria, where every count opens its evidence; identity is revealed only on purpose, with a logged reason. No score, no automatic action.
 - **Pipeline, comparison and evidence reports (v0.11.0).** A Kanban per job post where every move is an explicit, logged human action with a full keyboard alternative, a side-by-side comparison of two profiles with no winner, PDF evidence reports with exact quotes and offsets rendered by the worker, and a LangGraph review persisted (encrypted) in PostgreSQL that survives a restart and resumes only after an explicit acknowledgment.
@@ -76,7 +76,7 @@ Data flow: **PDF CV** → parsed profile with source evidence → human review a
 
 ## Quick start
 
-A `.env` file is **required**: it holds the database credentials, the secret used to sign sessions and CSRF tokens, and the master key that encrypts stored CVs. Never commit it.
+A `.env` file is **required**: it holds the database credentials, the secret used for audit pseudonyms, the master key that encrypts stored CVs, and the keys of a Clerk **development** instance. Never commit it.
 
 ```powershell
 Copy-Item .env.example .env
@@ -84,7 +84,7 @@ Copy-Item .env.example .env
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 # Generate the CV encryption master key and set it as TALENTFLOW_DATA_KEY in .env (32 bytes, base64url):
 python -c "import secrets; print(secrets.token_urlsafe(32))"
-# Keep SESSION_COOKIE_SECURE=false for local HTTP, and replace POSTGRES_PASSWORD.
+# Replace POSTGRES_PASSWORD, and set CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY from the Clerk dashboard (API keys).
 docker compose up -d --build --wait
 ```
 
@@ -95,16 +95,16 @@ The backend refuses a secret shorter than 32 characters or starting with `change
 
 | URL | What |
 |---|---|
-| http://localhost:5173/welcome | Public home, sign-up and sign-in |
+| http://localhost:5173/welcome | Public home, sign-up and sign-in (open the interface at exactly this host: session tokens are accepted for `APP_BASE_URL` only) |
 | http://localhost:5173 | Account-free demo workspace |
-| http://localhost:8025 | Mailpit: verification and password e-mails are captured here, never sent out |
+| http://localhost:8025 | Mailpit: our own e-mails (the inactivity notice) are captured here, never sent out; sign-up e-mails are Clerk's |
 | http://127.0.0.1:8000/docs | API documentation |
 
 On the Dashboard, **Try with fictional data** generates a fictional CV and a sample job post in the browser and walks you through the full flow in under a minute; the demo profile still requires your review and confirmation, and nothing is stored. See [Docker workflow](#docker-workflow-primary) for details and [Run tests on the host](#run-tests-on-the-host-optional) for local checks.
 
 ## Accounts and roles
 
-Since v0.8.0 (phase 6 of the [v1 design](docs/V1_DESIGN.md)), people can open an account and choose its role at sign-up. One e-mail address has one role.
+Since v0.8.0 (phase 6 of the [v1 design](docs/V1_DESIGN.md)), people can open an account and choose its role. One e-mail address has one role. Since [ADR 0001](docs/adr/0001-clerk-identity.md), identity is Clerk's and authorization stays in the backend.
 
 | Role | Space | Today |
 |---|---|---|
@@ -112,9 +112,12 @@ Since v0.8.0 (phase 6 of the [v1 design](docs/V1_DESIGN.md)), people can open an
 | **Candidate** | Own data only | [Candidate space](#candidate-space): encrypted CV versions, review and diff, private job posts, coverage and gaps, [recommendations and notifications](#discovery-and-notifications), consents, export, account deletion |
 | **Recruiter** | Data of their organisations only | [Recruiter space](#recruiter-space): organisation, job posts and criteria review, attested bulk import, anonymous coverage ordering with evidence, reasoned identity reveal, invitation links, [pipeline, comparison and reports](#pipeline-comparison-and-reports), [anonymous discovery](#discovery-and-notifications), account deletion |
 
-The flow is: role choice → sign-up (terms accepted, marketing never pre-ticked) → e-mail verification (link in Mailpit) → sign-in → own space → sign-out or account deletion (password required). Public pages and account spaces are in French by default, with English and Arabic (right to left) available; the choice is stored only when you click a language. Recruiters confirm a second factor (an authenticator app) at every sign-in.
+The flow is: sign-up in Clerk's form embedded in our page (e-mail and password, or Google) → e-mail code → **onboarding** here: role, terms (a versioned consent), optional consents → own space → sign-out or account deletion (Clerk asks the person to confirm who they are when the last check is older than 10 minutes). Public pages, Clerk's forms and account spaces are in French by default, with English and Arabic (right to left) available; Clerk's own French and Arabic texts are completed by ours. The choice is stored only when you click a language. Recruiters enrol an authenticator app in the embedded security settings and confirm it before reaching any data.
 
-Security in short: argon2id password hashing; a random session token whose SHA-256 alone is stored, in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` and `__Host-` outside local HTTP), revoked at sign-out; a signed double-submit CSRF token on every unsafe request (403 `csrf_failed`); rate-limited sign-in, sign-up and e-mails, each e-mail sent leaving an `email.sent` audit entry (template and time only, pseudonymous recipient); identical answers whether an address exists or not. Authorization is deny-by-default: no session → 401, another role's route → 403 `forbidden_role`, another organisation's resource → 404. A test generated from the OpenAPI schema fails if a new `/api/v2` route has no access policy. Deleting an account removes the user, sessions, tokens, consents and memberships, and leaves only a pseudonymised `account.deleted` audit entry; the audit log is append-only (PostgreSQL trigger) and kept 12 months.
+Security in short: every `/api/v2` request carries a short-lived Clerk session token (`Authorization: Bearer`), checked locally: RS256 against the instance's JWKS (cached, refreshed on key rotation), issuer, authorized origin (`azp`), expiry and session; no cookie is a credential, so there is no CSRF token. Clerk never receives a CV, a job post, a role, a consent or a result. Authorization is deny-by-default: no token → 401, no onboarding → 403 `onboarding_required`, another role's route → 403 `forbidden_role`, another organisation's resource → 404. A test generated from the OpenAPI schema fails if a new `/api/v2` route has no access policy. Deleting an account erases everything here first, then deletes the Clerk user (an outbox retries if Clerk is unreachable); a user deleted in Clerk is erased here by the signed webhook or, locally, by the worker's daily reconciliation. Only a pseudonymised `account.deleted` audit entry remains; the audit log is append-only (PostgreSQL trigger) and kept 12 months.
+
+> [!IMPORTANT]
+> **Known limit.** Clerk's multi-factor authentication needs a paid plan on a production instance. The recruiter rule (`REQUIRE_RECRUITER_MFA`, on by default, on in development and tests) can be turned off there until one is subscribed; this is an open point of the [legal review](docs/LEGAL_REVIEW.md) (J-39). Identity data is hosted by Clerk in the United States (J-37), and the pages allow inline styles for Clerk's components (J-40): both are accepted risks for the demo.
 
 Routes, error codes and the retention worker are documented in [docs/accounts_phase6.md](docs/accounts_phase6.md).
 
@@ -203,10 +206,10 @@ Since 1.0.0-rc.1 (phase 11), the platform is functionally complete. What remains
 
 **Security.**
 
-- **Second factor for recruiters.** Every recruiter confirms a time-based code (TOTP, RFC 6238) at each sign-in; no data route answers before that (`mfa_required`). Enrolment shows ten single-use recovery codes once. A code is never accepted twice, and failures are rate limited. There is no reset by e-mail alone.
+- **Second factor for recruiters.** No data route answers (`mfa_required`) until the recruiter has an authenticator app enrolled in Clerk **and** a second factor verified in the session; Clerk's own e-mail code for a new browser does not count. Enrolment and backup codes live in Clerk's embedded security settings.
 - **Row-level security.** PostgreSQL itself keeps organisations and candidates apart. The application runs as a restricted role; a query without context sees nothing, and membership is checked by the database, so a forged organisation identifier opens nothing.
 - **Automated retention.** An inactive candidate account gets a notice e-mail at 11 months and is deleted at 12 months, never sooner than 30 days after the notice; signing in cancels it. Job posts closed for 6 months are deleted with everything attached. Each pass is audited with counts only.
-- **Hardening.** The pages run under a strict Content-Security-Policy: no inline script or style. API responses carry a deny-all policy.
+- **Hardening.** The pages run under a strict Content-Security-Policy for scripts (no inline script; clerk-js is served from our own origin, never a CDN); inline styles are allowed for Clerk's components (accepted risk). API responses carry a deny-all policy.
 - **CI.** `pip-audit`, `npm audit` and `gitleaks` run on every push.
 - **Backups.** Backups are encrypted as a stream with their own key, and `ops/restore-drill.sh` restores one into a scratch database to check it ([backup runbook](docs/BACKUP_RUNBOOK.md)).
 
@@ -275,9 +278,9 @@ In the `/api/v1` demo, candidate and requirement confirmations are **unverified 
 | Tests | pytest, httpx, FastAPI TestClient | Implemented |
 | CV ingestion and schemas | PyMuPDF, python-multipart, Pydantic v2 | Implemented |
 | AI orchestration | LangGraph 1.2.15 | Deterministic local evidence workflow with human interrupt/resume; demo checkpoints in memory, recruiter reviews persisted encrypted |
-| Database | PostgreSQL 17, SQLAlchemy 2, psycopg 3, Alembic | Required; accounts, sessions, consents, organisations, job posts, import queue, matches, pipeline stages and moves, report queue, review runs, shared coverage of public posts, notifications, audit log |
+| Database | PostgreSQL 17, SQLAlchemy 2, psycopg 3, Alembic | Required; accounts (linked to Clerk by its user id), consents, organisations, job posts, import queue, matches, pipeline stages and moves, report queue, review runs, shared coverage of public posts, notifications, audit log |
 | PDF reports | PyMuPDF `Story` (HTML/CSS to PDF), rendered by the worker | Implemented; no new dependency |
-| Accounts | argon2-cffi, server-side sessions, signed CSRF, Mailpit (local e-mail) | Implemented under `/api/v2` |
+| Accounts | Clerk (identity, `@clerk/react` with bundled clerk-js), PyJWT (local token checks), Mailpit (our local e-mail) | Implemented under `/api/v2` |
 | CV encryption | cryptography (AES-256-GCM envelope encryption) | Candidate and imported CVs, queued files, stored comparisons, PDF reports and review checkpoints kept as ciphertext only |
 | Frontend | React, TypeScript, Vite, Tailwind CSS, Lucide, React Router, i18next (FR/EN) | Implemented |
 | Packaging | Docker, Docker Compose | Implemented |
@@ -293,8 +296,8 @@ talentflow-ai/
 │   │   │   ├── local_boundary.py  # Loopback Host/Origin check and 1 MiB JSON limit on /api/v1 and /api/v2
 │   │   │   ├── upload_limits.py   # 5 MiB multipart limit for CV uploads
 │   │   │   ├── routes/            # /api/v1: health, candidates, jobs, agents
-│   │   │   └── v2/                # /api/v2: auth, account, spaces, CSRF middleware
-│   │   ├── auth/                # argon2id, tokens, CSRF, rate limiter, mailer
+│   │   │   └── v2/                # /api/v2: identity (onboarding, Clerk webhook), account, spaces
+│   │   ├── auth/                # Clerk boundary (tokens, Backend API, webhook), rate limiter, mailer
 │   │   ├── core/config.py       # Settings from the environment (secret, database, cookies, e-mail)
 │   │   ├── db/                  # SQLAlchemy models, sessions and the row-level security context
 │   │   ├── storage/             # Envelope encryption of stored CVs (crypto, cv, optional original files),
@@ -354,7 +357,7 @@ docker compose config --quiet
 docker compose up -d --build --wait
 ```
 
-`.env` is required. The example supplies public local-development placeholders for `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` (replace the password), placeholders for `TALENTFLOW_SECRET_KEY` and `TALENTFLOW_DATA_KEY` that the backend refuses until you generate real ones, `CV_ORIGINAL_STORAGE=disabled`, and `SESSION_COOKIE_SECURE=false` for local HTTP only. Compose stops with an explicit error if a required value is missing. Keep `.env` out of Git; secrets go to containers at runtime, never into image contents. Avoid sharing full `docker compose config` output because it contains resolved passwords; use `--quiet` for validation.
+`.env` is required. The example supplies public local-development placeholders for `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` (replace the password), placeholders for `TALENTFLOW_SECRET_KEY` and `TALENTFLOW_DATA_KEY` that the backend refuses until you generate real ones, `CV_ORIGINAL_STORAGE=disabled`, and the names of the Clerk settings (`CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_AUTHORIZED_PARTIES`, `REQUIRE_RECRUITER_MFA`). In the Clerk dashboard, enable the authenticator app and backup codes as second factors, keep « Require multi-factor authentication » off, and turn test mode on for a development instance. Compose stops with an explicit error if a required value is missing. Keep `.env` out of Git; secrets go to containers at runtime, never into image contents. Avoid sharing full `docker compose config` output because it contains resolved passwords; use `--quiet` for validation.
 
 Open **http://localhost:5173/welcome** for the public home, **http://localhost:5173** for the demo workspace, **http://localhost:8025** for Mailpit and **http://127.0.0.1:8000/docs** for Swagger. Initial image downloads/builds may take several minutes. HTTP services are published only on loopback (ports 5173, 8000 and 8025 must be free), and every `/api/v1` and `/api/v2` route rejects non-local `Host`/`Origin` headers.
 
@@ -616,8 +619,8 @@ See [agent workflow testing](docs/agent_workflow_testing.md) for actual results,
 
 - **Lint:** `ruff check app tests migrations *.py` in `backend/` (rules E/F/I/B/UP, `backend/ruff.toml`; dev tools in `backend/requirements-dev.txt`) and `npm run lint` in `frontend/`.
 - **Types and tests:** `npx tsc --noEmit`, `npx vitest run` and `npm run build` in `frontend/`; `pytest` in `backend/`.
-- **CI:** `.github/workflows/ci.yml` runs on pushes and pull requests to `main`: backend (lock-constrained install, ruff, Alembic `upgrade` → `downgrade base` → `upgrade` → `check` against a disposable PostgreSQL service, then pytest with database tests and the real backup restore required), frontend (Node 22: lint, tsc, vitest, build), security (`pip-audit` on the Python lock, `npm audit --audit-level=high`, `gitleaks` on the whole history) and Compose configuration validation. It uses no secrets and deploys nothing.
-- **End-to-end:** seventeen real-API Chromium scripts in `frontend/e2e/`, recruiters confirming their second factor in each, including the demo mode, `auth-smoke.mjs` (sign-up with role choice, e-mail verification through Mailpit, sign-in, sign-out, CSRF and account deletion, in French and English), `candidate-smoke.mjs` (CV versions, review, job post criteria, coverage counts, evidence, gaps, diff, export and deletion), `recruiter-smoke.mjs` (attested import of generated PDFs processed by the worker, review, sorted anonymous ordering, evidence, reasoned reveal, deletion through the invitation link, an application hidden when consent is withdrawn) `pipeline-smoke.mjs` (moves by mouse and by keyboard, no e-mail sent, history, stages, comparison, guided review, and the downloaded PDF read back) `discovery-smoke.mjs` (recommendations by uncovered criteria with evidence, anonymous discovery of opted-in candidates only, immediate withdrawal, explicit addition, opt-in notifications, no e-mail), `rtl-smoke.mjs` (the platform in Arabic, right to left, from sign-up to the pipeline: Arabic e-mails, Western digits, mirrored icons, no overflow on a phone, the demo still in English) and `a11y-smoke.mjs` (axe-core on every screen, French and Arabic, light and dark); see [agent workflow testing](docs/agent_workflow_testing.md). To run them back to back, start the backend with the `compose.e2e.yaml` override, which raises only the per-client sign-up and sign-in limits (`RATE_LIMIT_<NAME>`); the default configuration keeps the normal limits.
+- **CI:** `.github/workflows/ci.yml` runs on pushes and pull requests to `main`: backend (lock-constrained install, ruff, Alembic `upgrade` → `downgrade base` → `upgrade` → `check` against a disposable PostgreSQL service, then pytest with database tests and the real backup restore required), frontend (Node 22: lint, tsc, vitest, build), security (`pip-audit` on the Python lock, `npm audit --audit-level=high`, `gitleaks` on the whole history), Compose configuration validation, and `clerk-contract`: on pushes and same-repository pull requests only, it creates a test user on the Clerk **development** instance, checks a real session token with our verifier and deletes the user (secrets `CLERK_TEST_PUBLISHABLE_KEY` and `CLERK_TEST_SECRET_KEY`). It deploys nothing.
+- **End-to-end:** seventeen real-API Chromium scripts in `frontend/e2e/`, on a Clerk development instance in test mode (`+clerk_test@example.com` addresses, code 424242, testing tokens past bot protection; run them with `--env-file .env`), recruiters enrolling an authenticator app in each, including the demo mode, `auth-smoke.mjs` (sign-up in Clerk's form, onboarding, the bearer token and no cookie credential, the authenticator enrolled in Clerk's security settings, sign-out, sign-in and deletion here and in Clerk, in French and English), `candidate-smoke.mjs` (CV versions, review, job post criteria, coverage counts, evidence, gaps, diff, export and deletion), `recruiter-smoke.mjs` (attested import of generated PDFs processed by the worker, review, sorted anonymous ordering, evidence, reasoned reveal, deletion through the invitation link, an application hidden when consent is withdrawn) `pipeline-smoke.mjs` (moves by mouse and by keyboard, no e-mail sent, history, stages, comparison, guided review, and the downloaded PDF read back) `discovery-smoke.mjs` (recommendations by uncovered criteria with evidence, anonymous discovery of opted-in candidates only, immediate withdrawal, explicit addition, opt-in notifications, no e-mail), `rtl-smoke.mjs` (the platform in Arabic, right to left, from Clerk's sign-up form to the pipeline: Western digits, mirrored icons, no overflow on a phone, the demo still in English) and `a11y-smoke.mjs` (axe-core on every screen, French and Arabic, light and dark); see [agent workflow testing](docs/agent_workflow_testing.md). To run them back to back, start the backend with the `compose.e2e.yaml` override, which raises only the per-client onboarding limit (`RATE_LIMIT_<NAME>`) and accepts the tokens of the Chromium container (`host.docker.internal`); the default configuration keeps the normal limits.
 
 ## Roadmap
 

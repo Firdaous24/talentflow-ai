@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { Api, base, run, until } from "./platform.mjs";
+import { allowTesting, testEmail } from "./clerk.mjs";
 
 // Review captures of phase 11, in Arabic (right to left): home, candidate sign-up, a candidate's
 // coverage, a recruiter's anonymous ranking and pipeline; light and dark, desktop and phone
@@ -44,13 +45,15 @@ async function shoot(context, name, path, anchor) {
 try {
   // Data, created once through the API: a candidate's coverage and a recruiter's ranked offer.
   const setup = await browser.newContext();
+  await allowTesting(setup);
   const candidate = new Api(setup);
-  await candidate.signUp(`screens-ar-candidate-${run}@example.com`, "candidate", "ar");
+  await candidate.signUp(testEmail("screens-ar-candidate"), "candidate", "ar");
   removals.push(() => candidate.remove());
   const { target } = await candidate.candidate({ number: 1, skills: ["Python", "Docker", "FastAPI"] });
   const recruiterSetup = await browser.newContext();
+  await allowTesting(recruiterSetup);
   const recruiter = new Api(recruiterSetup);
-  await recruiter.signUp(`screens-ar-recruiter-${run}@example.com`, "recruiter", "ar");
+  await recruiter.signUp(testEmail("screens-ar-recruiter"), "recruiter", "ar");
   removals.push(() => recruiter.remove());
   const { org, job } = await recruiter.recruiter({
     organization: `أطلس للتوظيف (وهمي) ${run}`,
@@ -67,15 +70,18 @@ try {
 
   for (const [device, options] of Object.entries(DEVICES)) {
     const anonymous = await browser.newContext({ ...options, reducedMotion: "reduce" });
+    await allowTesting(anonymous);
     anonymous.device = device;
     await shoot(anonymous, "home", "/welcome");
-    await shoot(anonymous, "register", "/register/candidate");
+    await shoot(anonymous, "register", "/register");
     await anonymous.close();
     const candidateView = await browser.newContext({ ...options, reducedMotion: "reduce", storageState: await setup.storageState() });
+    await allowTesting(candidateView);
     candidateView.device = device;
     await shoot(candidateView, "candidate-coverage", `/account/offers/${target}`, (page) => page.getByRole("region", { name: "التغطية التوثيقية" }));
     await candidateView.close();
     const recruiterView = await browser.newContext({ ...options, reducedMotion: "reduce", storageState: await recruiterSetup.storageState() });
+    await allowTesting(recruiterView);
     recruiterView.device = device;
     await shoot(recruiterView, "recruiter-ranking", `/account/jobs/${job}`, (page) => page.getByRole("region", { name: "ترتيب مجهول الهوية" }));
     await shoot(recruiterView, "recruiter-pipeline", `/account/jobs/${job}/pipeline`, (page) => page.getByRole("region", { name: "قيد الفحص", exact: true }));

@@ -4,37 +4,32 @@ Each operation published in the OpenAPI schema must be classified below; the
 matrix is then generated from that table, so a new route without a policy
 fails the suite instead of shipping unprotected.
 
-- anonymous (with a valid CSRF token): 401 on everything but the public routes;
+- anonymous, or with an invalid session token: 401 on everything but the public routes;
+- a valid Clerk session without a local account (onboarding not done): 403
+  `onboarding_required`, except on the identity routes;
+- a recruiter without a second factor verified in the session: 403 `mfa_required`;
 - wrong role: 403 `forbidden_role`;
 - another organization, another candidate's resource, another account's notification,
-  or an unknown identifier: 404, never 403;
-- no CSRF token: 403 `csrf_failed` on every unsafe operation, signed in or not.
+  or an unknown identifier: 404, never 403.
+There is no CSRF token any more (ADR 0001): the credential is a bearer token, never a cookie.
 """
 
 import uuid
 
+import clerk_fake
 import pytest
 from conftest import new_v2_client
-from v2_helpers import csrf as csrf_token
-from v2_helpers import sign_up, unsafe
+from v2_helpers import authenticate, sign_up, unsafe
 
 from app.api.v2 import PUBLIC_ROUTES
 from app.main import app
 
 POLICY = {
-    ("GET", "/api/v2/auth/csrf"): "public",
-    ("POST", "/api/v2/auth/register"): "public",
-    ("POST", "/api/v2/auth/verify-email"): "public",
-    ("POST", "/api/v2/auth/verify-email/resend"): "public",
-    ("POST", "/api/v2/auth/login"): "public",
-    ("POST", "/api/v2/auth/password/forgot"): "public",
-    ("POST", "/api/v2/auth/password/reset"): "public",
-    ("POST", "/api/v2/auth/logout"): "authenticated",
-    # Phase 11: the recruiter second factor, reachable before it is confirmed for the session.
-    ("POST", "/api/v2/auth/mfa/setup"): "recruiter",
-    ("POST", "/api/v2/auth/mfa/enable"): "recruiter",
-    ("POST", "/api/v2/auth/mfa/verify"): "recruiter",
-    ("GET", "/api/v2/auth/me"): "authenticated",
+    # ADR 0001: Clerk's signed webhook; the Svix signature is the credential.
+    ("POST", "/api/v2/webhooks/clerk"): "public",
+    # A valid Clerk session token, with or without a local account (onboarding).
+    ("GET", "/api/v2/me/account"): "identity",
+    ("POST", "/api/v2/onboarding"): "identity",
     ("PATCH", "/api/v2/me"): "authenticated",
     ("DELETE", "/api/v2/me"): "authenticated",
     ("GET", "/api/v2/me/consents"): "authenticated",
@@ -118,7 +113,6 @@ POLICY = {
 }
 BODIES = {
     ("PATCH", "/api/v2/me"): {"locale": "en"},
-    ("DELETE", "/api/v2/me"): {"password": "irrelevant password"},
     ("PUT", "/api/v2/me/consents/{purpose}"): {"granted": True},
     ("POST", "/api/v2/orgs"): {"name": "Matrix Org"},
     ("POST", "/api/v2/me/targets"): {"text": "Backend Developer\nRequired qualifications:\n- Python\n- Docker"},
@@ -140,20 +134,11 @@ BODIES = {
     ("POST", "/api/v2/claims/inspect"): {"token": "A" * 43},
     ("POST", "/api/v2/claims/delete"): {"token": "A" * 43},
     ("POST", "/api/v2/claims/accept"): {"token": "A" * 43},
-    ("POST", "/api/v2/auth/register"): {"email": "matrix@example.com", "password": "matrix password 1", "role": "candidate", "accept_terms": True},
-    ("POST", "/api/v2/auth/login"): {"email": "matrix@example.com", "password": "x"},
-    ("POST", "/api/v2/auth/verify-email"): {"token": "A" * 43},
-    ("POST", "/api/v2/auth/verify-email/resend"): {"email": "matrix@example.com"},
-    ("POST", "/api/v2/auth/password/forgot"): {"email": "matrix@example.com"},
-    ("POST", "/api/v2/auth/password/reset"): {"token": "A" * 43, "password": "matrix password 1"},
-    ("POST", "/api/v2/auth/mfa/enable"): {"code": "000000"},
-    ("POST", "/api/v2/auth/mfa/verify"): {"code": "000000"},
+    ("POST", "/api/v2/onboarding"): {"role": "candidate", "accept_terms": True},
 }
-# Reachable by a recruiter whose session still waits for the second factor (phase 11).
-BEFORE_SECOND_FACTOR = {
-    ("POST", "/api/v2/auth/logout"), ("GET", "/api/v2/auth/me"),
-    ("POST", "/api/v2/auth/mfa/setup"), ("POST", "/api/v2/auth/mfa/enable"), ("POST", "/api/v2/auth/mfa/verify"),
-}
+# Reachable by a recruiter whose session has no second factor verified (phase 11, ADR 0001):
+# the account itself (to show the enrolment) and the account's erasure, never data.
+BEFORE_SECOND_FACTOR = {("GET", "/api/v2/me/account"), ("POST", "/api/v2/onboarding"), ("DELETE", "/api/v2/me")}
 SAFE = {"GET", "HEAD", "OPTIONS"}
 
 
@@ -178,7 +163,7 @@ def concrete(path: str, organization_id: object = None, owned: dict | None = Non
     return url
 
 
-def call(client, method: str, path: str, organization_id: object = None, csrf: bool = True, owned: dict | None = None):
+def call(client, method: str, path: str, organization_id: object = None, owned: dict | None = None):
     url = concrete(path, organization_id, owned)
     body = BODIES.get((method, path))
     if method in SAFE:
@@ -186,10 +171,7 @@ def call(client, method: str, path: str, organization_id: object = None, csrf: b
     if path.endswith("/files"):  # Multipart upload: a real (fictional) PDF reaches the route.
         from conftest import make_pdf
 
-        headers = {"X-CSRF-Token": csrf_token(client)} if csrf else {}
-        return client.post(url, files={"file": ("matrix.pdf", make_pdf("Matrix fictional CV"), "application/pdf")}, headers=headers)
-    if not csrf:
-        return client.request(method, url, json=body)
+        return client.post(url, files={"file": ("matrix.pdf", make_pdf("Matrix fictional CV"), "application/pdf")})
     return unsafe(client, method, url, body)
 
 
@@ -198,21 +180,35 @@ def test_every_published_operation_has_an_explicit_policy():
     assert {key for key, kind in POLICY.items() if kind == "public"} == PUBLIC_ROUTES
 
 
-@pytest.mark.parametrize(("method", "path"), operations("authenticated", "recruiter", "candidate"))
+@pytest.mark.parametrize(("method", "path"), operations("identity", "authenticated", "recruiter", "candidate"))
 def test_anonymous_callers_get_401(v2_client, method, path):
     response = call(v2_client, method, path)
     assert response.status_code == 401, response.text
     assert response.json()["detail"]["code"] == "not_authenticated"
 
 
-@pytest.mark.parametrize(("method", "path"), sorted(key for key in POLICY if key[0] not in SAFE))
-@pytest.mark.parametrize("signed_in", [False, True])
-def test_unsafe_operations_without_csrf_get_403(v2_client, method, path, signed_in):
-    if signed_in:
-        sign_up(v2_client, "csrf-matrix@example.com", "recruiter")
-    response = call(v2_client, method, path, csrf=False)
-    assert response.status_code == 403
-    assert response.json()["detail"]["code"] == "csrf_failed"
+# Each one is refused by the verifier: a stranger's key, an expired session, another frontend.
+INVALID_TOKENS = {
+    "foreign_key": {"key": clerk_fake.OTHER_KEY},
+    "expired": {"lifetime": -60},
+    "other_party": {"azp": "https://attacker.example"},
+}
+
+
+@pytest.mark.parametrize(("method", "path"), operations("identity", "authenticated", "recruiter", "candidate"))
+@pytest.mark.parametrize("token", sorted(INVALID_TOKENS))
+def test_invalid_session_tokens_get_401(v2_client, method, path, token):
+    authenticate(v2_client, clerk_fake.CLERK.add("matrix@example.com"), second_factor=True, **INVALID_TOKENS[token])
+    response = call(v2_client, method, path)
+    assert (response.status_code, response.json()["detail"]["code"]) == (401, "not_authenticated"), response.text
+
+
+@pytest.mark.parametrize(("method", "path"), operations("authenticated", "recruiter", "candidate"))
+def test_signed_in_without_onboarding_gets_403(v2_client, method, path):
+    """A Clerk user who has not chosen a role yet has no local account: no data, no role."""
+    authenticate(v2_client, clerk_fake.CLERK.add("new@example.com"), second_factor=True)
+    response = call(v2_client, method, path)
+    assert (response.status_code, response.json()["detail"]["code"]) == (403, "onboarding_required"), response.text
 
 
 @pytest.mark.parametrize(("method", "path"), sorted(key for key, kind in POLICY.items() if kind != "public" and key not in BEFORE_SECOND_FACTOR))
@@ -220,15 +216,14 @@ def test_recruiter_sessions_without_the_second_factor_get_403(v2_client, method,
     from v2_helpers import login
 
     sign_up(v2_client, "pending@example.com", "recruiter")
-    assert unsafe(v2_client, "POST", "/api/v2/auth/logout").status_code == 204
-    assert login(v2_client, "pending@example.com", second_factor=False).json()["account"]["mfa"] == {"required": True, "enabled": True, "verified": False}
+    assert login(v2_client, "pending@example.com", second_factor=False).json()["mfa"] == {"required": True, "verified": False}
     response = call(v2_client, method, path)
     assert (response.status_code, response.json()["detail"]["code"]) == (403, "mfa_required"), response.text
 
 
 @pytest.fixture
 def actors(v2_env):
-    """Two recruiters in separate organizations and one candidate, each with their own cookies."""
+    """Two recruiters in separate organizations and one candidate, each with their own session token."""
     clients = {name: new_v2_client().__enter__() for name in ("recruiter_a", "recruiter_b", "candidate")}
     sign_up(clients["recruiter_a"], "a@example.com", "recruiter")
     sign_up(clients["recruiter_b"], "b@example.com", "recruiter")
@@ -277,8 +272,8 @@ def test_organization_lists_only_show_own_memberships(actors):
 def test_account_routes_only_ever_return_the_callers_own_data(actors):
     clients, _, _ = actors
     for name, email in [("recruiter_a", "a@example.com"), ("recruiter_b", "b@example.com"), ("candidate", "c@example.com")]:
-        assert clients[name].get("/api/v2/auth/me").json()["email"] == email
-        assert email in clients[name].get("/api/v2/auth/me").text
+        assert clients[name].get("/api/v2/me/account").json()["email"] == email
+        assert email in clients[name].get("/api/v2/me/account").text
     assert "a@example.com" not in clients["candidate"].get("/api/v2/me/consents").text
 
 

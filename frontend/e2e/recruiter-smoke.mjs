@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { completeSecondFactor } from "./mfa.mjs";
-import { translatedWarnings } from "./platform.mjs";
+import { accountFor, allowTesting, base, deleteThroughSpace, deleteUser, testEmail } from "./clerk.mjs";
+import { clerkHost, translatedWarnings } from "./platform.mjs";
 
 // Recruiter space against the real stack (nginx -> FastAPI -> PostgreSQL, worker
 // queue, e-mails in Mailpit): organization, offer and criteria, bulk import of 10
@@ -9,10 +9,7 @@ import { translatedWarnings } from "./platform.mjs";
 // anonymous lexicographic ranking with grouped ties, evidence, reasoned reveal,
 // claim link deletion, and a registered candidate who appears only while their
 // "visible to recruiters" consent is on. Fictional data only (example.com).
-const base = process.env.APP_URL ?? "http://host.docker.internal:5173";
-const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const password = "a long fictional passphrase for e2e";
 const organization = `Fictional Hiring Co ${run}`;
 const JOB = "Backend Developer\nRequired qualifications:\n- Python\n- Docker\n- Fluent English\nPreferred qualifications:\n- Kubernetes\n- FastAPI\nTechnical environment: PostgreSQL, Redis\n";
 const SKILLS = [["Python", "Docker", "FastAPI"], ["Python"], ["Docker", "Kubernetes"], ["Python", "Docker", "FastAPI"], ["Git"]];
@@ -37,6 +34,7 @@ const externalRequests = [];
 const cspViolations = [];
 async function newPage() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await allowTesting(context);
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -44,38 +42,19 @@ async function newPage() {
     if (/Content Security Policy/i.test(message.text())) cspViolations.push(message.text());
   });
   page.on("request", (request) => {
-    if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(base).origin) externalRequests.push(request.url());
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== new URL(base).origin && !clerkHost(url.hostname)) externalRequests.push(url.origin);
   });
   return page;
 }
 
-async function verificationToken(address) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const { messages = [] } = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`)).json();
-    for (const summary of messages) {
-      const match = (await (await fetch(`${mailpit}/api/v1/message/${summary.ID}`)).json()).Text?.match(/\/verify-email\?token=([A-Za-z0-9_-]+)/);
-      if (match) return match[1];
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`No verification e-mail for ${address}`);
-}
 
-async function signUp(page, role, email) {
-  await page.goto(`${base}/register/${role}`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("checkbox", { name: /^J'accepte/ }).check();
-  await page.getByRole("button", { name: "Créer mon compte", exact: true }).click();
-  await page.getByRole("heading", { name: "Vérifiez votre boîte de réception", exact: true }).waitFor();
-  await page.goto(`${base}/verify-email?token=${await verificationToken(email)}`);
-  await page.getByRole("button", { name: "Confirmer mon adresse", exact: true }).click();
-  await page.getByText("Adresse confirmée. Vous pouvez vous connecter.", { exact: true }).waitFor();
-  await page.goto(`${base}/login`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await completeSecondFactor(page, email);
+const accounts = new Map(); // page -> fictional address, for deletion and cleanup.
+async function signUp(page, role, label) {
+  const email = testEmail(label);
+  accounts.set(page, email);
+  await accountFor(page, email, role);
+  return email;
 }
 
 const text = async (locator) => (await locator.textContent()).replace(/\s+/g, " ").trim();
@@ -112,7 +91,7 @@ async function waitForRanking(page, predicate) {
 try {
   // Recruiter: organization, then an offer with confirmed criteria, open and public.
   const recruiter = await newPage();
-  await signUp(recruiter, "recruiter", `recruiter-space-${run}@example.com`);
+  await signUp(recruiter, "recruiter", "recruiter-space");
   await recruiter.getByLabel("Nom de l'organisation", { exact: true }).fill(organization);
   await recruiter.getByRole("button", { name: "Créer l'organisation", exact: true }).click();
   await recruiter.getByRole("list", { name: "Organisation" }).getByText(organization, { exact: true }).waitFor();
@@ -213,7 +192,7 @@ try {
 
   // A registered candidate is visible only while their consent is on.
   const candidate = await newPage();
-  await signUp(candidate, "candidate", `applicant-${run}@example.com`);
+  await signUp(candidate, "candidate", "applicant");
   const renderer2 = await candidate.context().newPage();
   await renderer2.setContent(cv(1).replace("Imported Person 1", "Registered Applicant"));
   const pdf = await renderer2.pdf({ format: "A4" });
@@ -248,11 +227,7 @@ try {
 
   // Clean up: deleting both accounts removes the organization, its offer, imports and matches.
   for (const page of [candidate, recruiter]) {
-    await page.goto(`${base}/account`);
-    const zone = page.locator("section", { has: page.getByRole("heading", { name: "Supprimer mon compte" }) });
-    await zone.getByLabel("Mot de passe actuel", { exact: true }).fill(password);
-    await zone.getByRole("button", { name: "Supprimer définitivement mon compte", exact: true }).click();
-    await page.getByText("Votre compte et ses données personnelles ont été supprimés.", { exact: true }).waitFor();
+    await deleteThroughSpace(page, accounts.get(page));
   }
 
   assert.deepEqual(pageErrors, []);
@@ -260,5 +235,6 @@ try {
   assert.deepEqual(cspViolations, []);
   console.log("recruiter-smoke: offer, attested import of 10 PDFs, review, anonymous lexicographic ranking, evidence, reasoned reveal, claim deletion and consent-gated application passed");
 } finally {
+  for (const email of accounts.values()) await deleteUser(email).catch(() => undefined);
   await browser.close();
 }

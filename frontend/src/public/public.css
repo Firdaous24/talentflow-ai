@@ -416,6 +416,37 @@
   margin-block-start: 3px;
   color: var(--documented-solid);
 }
+/* Onboarding (ADR 0001): the role cards are radio buttons. */
+.onboarding-form {
+  display: grid;
+  gap: var(--space-6);
+}
+.role-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.role-card {
+  position: relative;
+  cursor: pointer;
+}
+.role-card input[type="radio"] {
+  position: absolute;
+  inset-block-start: var(--space-5);
+  inset-inline-end: var(--space-5);
+  inline-size: 20px;
+  block-size: 20px;
+  accent-color: var(--accent);
+}
+.role-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+.role-card:has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
 .role-choose {
   display: inline-flex;
   align-items: center;
@@ -691,4 +722,45 @@
   margin-block: var(--space-2) 0;
   padding-inline-start: var(--space-5);
   font-size: var(--text-sm);
+}
+
+/* Clerk's forms inside our auth panel (ADR 0001): our heading and lead stay on the page, the
+   card keeps the form only and blends into the panel. Colours come from the tokens through
+   the appearance prop. */
+.auth-panel-clerk .tf-clerk-root {
+  width: 100%;
+}
+.auth-panel-clerk .tf-clerk-card {
+  width: 100%;
+  box-shadow: none;
+  border: 0;
+  background: transparent;
+}
+/* First step only (the one asking for the address): our heading and lead replace Clerk's.
+   Later steps keep Clerk's header, which says what to do (check your e-mail, enter the code…);
+   Clerk does not change the URL between steps, so the form itself tells them apart. */
+.auth-panel-clerk .tf-clerk-card:has(input[name="emailAddress"], input[name="identifier"]) .tf-clerk-header {
+  display: none;
+}
+/* Account deletion goes through our own button, which erases everything here as well. */
+.account-security .cl-profileSection__danger {
+  display: none;
+}
+/* Addresses and one-time codes read left to right, also in Arabic (as in our own forms). */
+.public [class*="cl-"] input[name="emailAddress"],
+.public [class*="cl-"] input[name="identifier"],
+.public [class*="cl-"] input[type="email"],
+.public [class*="cl-otpCodeFieldInputs"] {
+  direction: ltr;
+}
+/* Clerk's "Secured by" line is a fixed English mark: keep its word order in right-to-left pages. */
+.public [class*="cl-"] :has(> a[href="https://go.clerk.com/components"]) {
+  direction: ltr;
+}
+/* The embedded security settings (UserProfile) take the full width of the account card. */
+.account-security .cl-rootBox,
+.account-security .cl-cardBox {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  box-shadow: none;
 }

@@ -1,101 +1,54 @@
-"""Helpers for /api/v2 tests: CSRF, sign-up through the real e-mail token, sign-in."""
+"""Helpers for /api/v2 tests: a Clerk user, its session token, onboarding (ADR 0001).
 
-import re
+Each test client carries one identity at a time, as `Authorization: Bearer <session token>`;
+tokens are signed with the test key of `clerk_fake`, never by Clerk.
+"""
 
+import clerk_fake
 from fastapi.testclient import TestClient
 
-from app.auth import mailer
 
-PASSWORD = "correct horse battery staple"
-
-
-def csrf(client: TestClient) -> str:
-    response = client.get("/api/v2/auth/csrf")
-    assert response.status_code == 200, response.text
-    return response.json()["csrf_token"]
+def authenticate(client: TestClient, subject: str, *, second_factor: bool = False, **claims) -> None:
+    """Act as this Clerk user from now on (a second factor verified in the session, or not)."""
+    token = clerk_fake.session_token(subject, second_factor=0 if second_factor else -1, **claims)
+    client.headers["Authorization"] = f"Bearer {token}"
 
 
-def unsafe(client: TestClient, method: str, path: str, json: dict | None = None, token: str | None = None):
-    headers = {"X-CSRF-Token": token if token is not None else csrf(client)}
-    return client.request(method, path, json=json, headers=headers)
+def logout(client: TestClient) -> None:
+    client.headers.pop("Authorization", None)
 
 
-def last_link(to: str, path: str) -> str:
-    for mail in reversed(mailer.outbox):
-        if mail.to == to:
-            match = re.search(re.escape(path) + r"\?token=([A-Za-z0-9_-]+)", mail.body)
-            if match:
-                return match.group(1)
-    raise AssertionError(f"No {path} link was sent to {to}.")
+def unsafe(client: TestClient, method: str, path: str, json: dict | None = None):
+    """A state-changing request (no CSRF token since ADR 0001: the credential is a bearer token)."""
+    return client.request(method, path, json=json)
 
 
-def register(client: TestClient, email: str, role: str = "candidate", password: str = PASSWORD, **extra):
-    body = {"email": email, "password": password, "role": role, "locale": "fr", "accept_terms": True, **extra}
-    return unsafe(client, "POST", "/api/v2/auth/register", body)
+def onboard(client: TestClient, role: str = "candidate", **extra):
+    return client.post("/api/v2/onboarding", json={"role": role, "locale": "fr", "accept_terms": True, **extra})
 
 
-def verify(client: TestClient, email: str):
-    return unsafe(client, "POST", "/api/v2/auth/verify-email", {"token": last_link(email, "/verify-email")})
-
-
-# Phase 11: recruiters confirm a second factor in every session. The helpers enroll an
-# authenticator on the first sign-in and keep its secret here, keyed by address.
-MFA_SECRETS: dict[str, str] = {}
-
-
-def totp(secret: str, offset: int = 0) -> str:
-    from app.auth import mfa
-
-    return mfa.code_at(secret, mfa.current_step() + offset)
-
-
-def forget_last_code(email: str) -> None:
-    """Let the next sign-in reuse the current time step (tests sign in several times per 30 s)."""
-    from sqlalchemy import update
-
-    from app.db.models import User
-    from app.db.session import get_engine
-
-    with get_engine().begin() as connection:
-        connection.execute(update(User).where(User.email == email.lower()).values(mfa_last_step=None))
-
-
-def complete_mfa(client: TestClient, email: str, response):
-    """Enroll (first sign-in) or confirm the second factor when the account requires it."""
-    mfa = response.json()["account"]["mfa"]
-    if not mfa["required"] or mfa["verified"]:
-        return response
-    if not mfa["enabled"]:
-        setup = unsafe(client, "POST", "/api/v2/auth/mfa/setup")
-        assert setup.status_code == 200, setup.text
-        MFA_SECRETS[email.lower()] = setup.json()["secret"]
-        confirmed = unsafe(client, "POST", "/api/v2/auth/mfa/enable", {"code": totp(MFA_SECRETS[email.lower()])})
-    else:
-        forget_last_code(email)
-        confirmed = unsafe(client, "POST", "/api/v2/auth/mfa/verify", {"code": totp(MFA_SECRETS[email.lower()])})
-    assert confirmed.status_code == 200, confirmed.text
-    return confirmed
-
-
-def login(client: TestClient, email: str, password: str = PASSWORD, second_factor: bool = True):
-    response = unsafe(client, "POST", "/api/v2/auth/login", {"email": email, "password": password})
-    if second_factor and response.status_code == 200:
-        return complete_mfa(client, email, response)
-    return response
-
-
-def sign_up(client: TestClient, email: str, role: str = "candidate") -> dict:
-    assert register(client, email, role).status_code == 202
-    assert verify(client, email).status_code == 200
-    response = login(client, email)
-    assert response.status_code == 200, response.text
+def sign_up(client: TestClient, email: str, role: str = "candidate", second_factor: bool = True) -> dict:
+    """A new Clerk user with a verified address, signed in, who finished onboarding. Recruiters
+    have an authenticator app enrolled and verified in the session unless `second_factor` is False."""
+    recruiter_mfa = second_factor and role == "recruiter"
+    subject = clerk_fake.CLERK.add(email, totp=recruiter_mfa)
+    authenticate(client, subject, second_factor=recruiter_mfa)
+    response = onboard(client, role)
+    assert response.status_code == 201, response.text
     return response.json()
+
+
+def login(client: TestClient, email: str, second_factor: bool = True):
+    """Sign in again as an existing Clerk user; returns the account response."""
+    subject = clerk_fake.CLERK.by_email(email)
+    authenticate(client, subject, second_factor=second_factor)
+    return client.get("/api/v2/me/account")
 
 
 def upload_cv(client: TestClient, pdf: bytes, keep_original: bool = False):
     return client.post(
         "/api/v2/me/cv", files={"file": ("fictional-cv.pdf", pdf, "application/pdf")},
-        data={"keep_original": "true" if keep_original else "false"}, headers={"X-CSRF-Token": csrf(client)},
+        data={"keep_original": "true" if keep_original else "false"},
     )
 
 
@@ -128,7 +81,7 @@ def import_files(client: TestClient, org: str, job: str, pdfs: list[bytes]) -> t
     assert batch.status_code == 201, batch.text
     batch_id = batch.json()["id"]
     responses = [
-        client.post(f"/api/v2/orgs/{org}/imports/{batch_id}/files", files={"file": (f"cv-{index}.pdf", pdf, "application/pdf")}, headers={"X-CSRF-Token": csrf(client)})
+        client.post(f"/api/v2/orgs/{org}/imports/{batch_id}/files", files={"file": (f"cv-{index}.pdf", pdf, "application/pdf")})
         for index, pdf in enumerate(pdfs)
     ]
     return batch_id, responses

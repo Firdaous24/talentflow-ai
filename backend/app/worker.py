@@ -17,8 +17,7 @@ Retention pass, every WORKER_INTERVAL_SECONDS (one hour by default), deletes:
   versions, data keys and matches;
 - PDF evidence reports 30 days after their request (design §5.4);
 - in-app notifications 90 days after their creation;
-- expired or idle sessions (absolute 7 days, idle 12 hours);
-- e-mail tokens that expired or were used more than a day ago;
+- processed webhook delivery ids after 24 hours (ADR 0001);
 - audit entries older than 12 months (decision A3; the append-only trigger allows nothing younger);
 - encrypted original PDF files whose CV version no longer exists (older than one hour,
   so an upload in progress is never touched). Their data key is already deleted, so
@@ -27,6 +26,12 @@ Retention pass, every WORKER_INTERVAL_SECONDS (one hour by default), deletes:
   e-mail notice sent at 11 months, and offers closed for 6 months.
 
 Each pass that purged something leaves one `retention.purged` audit entry with the counts.
+The same pass deletes in Clerk the users queued by a local erasure (`clerk_deletions`).
+
+Identity reconciliation, every WORKER_RECONCILE_SECONDS (one day by default, ADR 0001): local
+accounts whose Clerk user no longer exists are erased completely. The local stack cannot
+receive Clerk's webhook, so this is the guarantee; the webhook only makes it faster.
+
 Only counts are logged, never personal data.
 """
 
@@ -38,20 +43,19 @@ import time
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app import retention
-from app.api.v2.deps import SESSION_IDLE
+from app.auth.clerk import ClerkUnavailable
 from app.core.config import Settings, get_settings
 from app.db import rls
-from app.db.models import AuthSession, CVVersion, EmailToken, utcnow
+from app.db.models import CVVersion, utcnow
 from app.db.session import get_engine
-from app.storage import discovery, files, matching, notifications, reports
+from app.storage import discovery, files, identity, matching, notifications, reports
 from app.storage.audit import audit
 from app.storage.crypto import EncryptionNotConfigured, master_key
 
-USED_TOKEN_GRACE = timedelta(days=1)
 ORPHAN_FILE_GRACE = timedelta(hours=1)
 logger = logging.getLogger("talentflow.worker")
 
@@ -85,19 +89,33 @@ def run_once(session: Session, now: datetime | None = None, settings: Settings |
         "expired_imports": matching.expire_imported(session, now),
         "expired_reports": reports.expire(session, now),
         "notifications": notifications.expire(session, now),
-        "sessions": session.execute(delete(AuthSession).where(or_(AuthSession.expires_at <= now, AuthSession.last_seen_at <= now - SESSION_IDLE)).execution_options(synchronize_session=False)).rowcount,
-        "email_tokens": session.execute(delete(EmailToken).where(or_(EmailToken.expires_at <= now, EmailToken.used_at <= now - USED_TOKEN_GRACE)).execution_options(synchronize_session=False)).rowcount,
+        "webhook_events": identity.purge_webhook_events(session, now),
         # The database clock and interval, exactly as the append-only trigger checks them; the
         # application role cannot delete audit entries itself (migration 0007).
         "audit_log": session.scalar(text("SELECT audit_log_purge()")),
     }
     session.commit()
     counts["orphan_files"] = sweep_orphan_files(session, now)
+    try:
+        counts["clerk_deletions"] = identity.flush_deletions(session, settings)
+    except ClerkUnavailable:
+        counts["clerk_deletions"] = 0  # Kept in the outbox for the next pass.
     purged = {name: count for name, count in counts.items() if count}
     if purged:
         audit(session, settings, "retention.purged", **purged)
         session.commit()
     return counts
+
+
+def reconcile(session: Session, settings: Settings | None = None) -> dict[str, int]:
+    """The daily identity reconciliation (ADR 0001); Clerk unreachable means: try tomorrow."""
+    try:
+        return {"identities_erased": identity.reconcile(session, settings or get_settings())}
+    except ClerkUnavailable:
+        return {"identities_erased": 0, "identity_unavailable": 1}
+    except identity.ReconciliationRefused:
+        logger.error("identity reconciliation refused: most linked accounts look deleted in Clerk; check CLERK_SECRET_KEY")
+        return {"identities_erased": 0, "refused": 1}
 
 
 def drain(session: Session, master: bytes, max_files: int = 20, max_matches: int = 200, max_reports: int = 10, max_coverages: int = 200) -> dict[str, int]:
@@ -117,18 +135,23 @@ def drain(session: Session, master: bytes, max_files: int = 20, max_matches: int
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     interval = float(os.environ.get("WORKER_INTERVAL_SECONDS", "3600"))
+    reconcile_every = float(os.environ.get("WORKER_RECONCILE_SECONDS", "86400"))
     poll = float(os.environ.get("WORKER_POLL_SECONDS", "2"))
     stop = threading.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: stop.set())
     logger.info("worker started (queue every %.0f s, retention every %.0f s)", poll, interval)
     next_retention = 0.0
+    next_reconcile = 0.0
     while not stop.is_set():
         try:
             with rls.system_session(Session(get_engine())) as session:
                 if time.monotonic() >= next_retention:
                     logger.info("retention pass: %s", run_once(session))
                     next_retention = time.monotonic() + interval
+                if time.monotonic() >= next_reconcile:
+                    logger.info("identity reconciliation: %s", reconcile(session))
+                    next_reconcile = time.monotonic() + reconcile_every
                 try:
                     done = drain(session, master_key())
                 except EncryptionNotConfigured:

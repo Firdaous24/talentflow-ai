@@ -1,12 +1,11 @@
-// Shared setup for the phase 11 scripts (rtl-smoke, a11y-smoke, screenshots-phase11): fictional
-// accounts (example.com) created through the real API and Mailpit, second factor included, then
-// deleted. A browser context's `request` shares its cookies, so pages open signed in.
-import { totp } from "./mfa.mjs";
+// Shared setup for the account scripts: fictional accounts (+clerk_test@example.com, Clerk's test
+// mode) signed in with Clerk, onboarded through the real API, second factor included for
+// recruiters, then deleted here and in Clerk. Every page of a browser context shares its Clerk
+// session, so pages open signed in; API calls carry the session token (ADR 0001).
+import { allowTesting, base, createUser, deleteUser, enrolTotp, run, sessionToken, signIn } from "./clerk.mjs";
 
-export const base = process.env.APP_URL ?? "http://host.docker.internal:5173";
+export { base, run };
 export const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
-export const PASSWORD = "a long fictional passphrase for phase eleven";
-export const run = Date.now().toString(36);
 export const JOB = "Backend Developer\nRequired qualifications:\n- Python\n- Docker\n- Fluent English\nPreferred qualifications:\n- Kubernetes\n- FastAPI\nTechnical environment: PostgreSQL, Redis\n";
 
 export const cvHtml = (name, email, skills) => `<html><body style="font-family:Arial;font-size:13px"><div style="white-space:pre-line">Name: ${name}
@@ -18,19 +17,6 @@ Degree: BSc
 Field of study: Computer Science
 Languages
 English: Fluent</div></body></html>`;
-
-export async function mail(address, pattern = /\/verify-email\?token=([A-Za-z0-9_-]+)/) {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const { messages = [] } = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`)).json();
-    for (const summary of messages) {
-      const message = await (await fetch(`${mailpit}/api/v1/message/${summary.ID}`)).json();
-      const match = message.Text?.match(pattern);
-      if (match) return { token: match[1], subject: message.Subject };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`No e-mail for ${address}`);
-}
 
 export async function pdf(context, html) {
   const renderer = await context.newPage();
@@ -49,70 +35,67 @@ export async function until(check, what, attempts = 120) {
   throw new Error(`timed out: ${what}`);
 }
 
-/** The /api/v2 client of one browser context (CSRF, second factor, multipart uploads). */
+/** The /api/v2 client of one browser context: a Clerk session, its token on every call. */
 export class Api {
   constructor(context) {
     this.context = context;
     this.request = context.request;
-    this.csrf = null;
-    this.secret = null;
-    this.lastStep = -1;
+    this.page = null;
   }
 
-  async token() {
-    if (!this.csrf) this.csrf = (await (await this.request.get(`${base}/api/v2/auth/csrf`)).json()).csrf_token;
-    return this.csrf;
+  async open() {
+    if (!this.page) {
+      await allowTesting(this.context);
+      this.page = await this.context.newPage();
+      this.page.setDefaultTimeout(30000);
+    }
+    return this.page;
   }
 
   async call(method, path, data, multipart) {
-    const send = async () => this.request.fetch(`${base}${path}`, { method, headers: method === "GET" ? {} : { "X-CSRF-Token": await this.token() }, data, multipart });
-    let response = await send();
-    if (response.status() === 403 && method !== "GET" && (await response.text()).includes("csrf_failed")) {
-      this.csrf = null;
-      response = await send();
-    }
+    const send = async () => this.request.fetch(`${base}${path}`, { method, headers: { Authorization: `Bearer ${await sessionToken(this.page)}` }, data, multipart });
+    const response = await send();
     const body = response.status() === 204 ? null : await response.json().catch(() => null);
     if (!response.ok()) throw new Error(`${method} ${path}: ${response.status()} ${JSON.stringify(body)}`);
     return body;
   }
 
-  code() {
-    const now = Math.floor(Date.now() / 30_000);
-    this.lastStep = Math.max(now, this.lastStep + 1);
-    if (this.lastStep > now + 1) throw new Error("second factor used too often within one minute");
-    return totp(this.secret, this.lastStep);
-  }
-
-  async signUp(email, role, locale = "fr") {
-    await this.call("POST", "/api/v2/auth/register", { email, password: PASSWORD, role, locale, accept_terms: true, marketing: false });
-    await this.call("POST", "/api/v2/auth/verify-email", { token: (await mail(email)).token });
+  /** A Clerk user, signed in, then onboarded with this role. Recruiters enrol a second factor and
+   * sign in again with it, unless `secondFactor` is false. */
+  async signUp(email, role, locale = "fr", { secondFactor = true } = {}) {
     this.email = email;
-    return this.signIn();
+    await createUser(email);
+    await this.open();
+    await signIn(this.page, email);
+    await this.call("POST", "/api/v2/onboarding", { role, locale, accept_terms: true, marketing: false });
+    if (role === "recruiter" && secondFactor) {
+      await enrolTotp(this.page, email);
+      await signIn(this.page, email);
+    }
+    return this.call("GET", "/api/v2/me/account");
   }
 
-  /** Sign in, enrolling or confirming the second factor of a recruiter unless `secondFactor` is false. */
-  async signIn({ secondFactor = true } = {}) {
-    const body = await this.call("POST", "/api/v2/auth/login", { email: this.email, password: PASSWORD });
-    this.csrf = body.csrf_token;
-    const { mfa } = body.account;
-    if (!secondFactor || !mfa.required || mfa.verified) return body.account;
-    if (!mfa.enabled) {
-      this.secret = (await this.call("POST", "/api/v2/auth/mfa/setup")).secret;
-      const enabled = await this.call("POST", "/api/v2/auth/mfa/enable", { code: this.code() });
-      this.csrf = enabled.csrf_token;
-      return enabled.account;
-    }
-    const verified = await this.call("POST", "/api/v2/auth/mfa/verify", { code: this.code() });
-    this.csrf = verified.csrf_token;
-    return verified.account;
+  /** Sign in again (a fresh first factor, and the second one when enrolled). */
+  async signIn() {
+    await signIn(this.page, this.email);
+    return this.call("GET", "/api/v2/me/account");
   }
 
   async consent(purpose, granted = true) {
     return this.call("PUT", `/api/v2/me/consents/${purpose}`, { granted });
   }
 
+  /** Deletes the account here and in Clerk; signs in again first when the last sign-in is too old. */
   async remove() {
-    await this.call("DELETE", "/api/v2/me", { password: PASSWORD });
+    try {
+      await this.call("DELETE", "/api/v2/me");
+    } catch (error) {
+      if (!String(error.message).includes("reverification_required")) throw error;
+      await signIn(this.page, this.email);
+      await this.call("DELETE", "/api/v2/me");
+    } finally {
+      await deleteUser(this.email).catch(() => undefined);
+    }
   }
 
   /** A confirmed fictional CV, and optionally a confirmed job post to read the coverage of. */
@@ -152,7 +135,12 @@ export class Api {
   }
 }
 
-/** A page that records page errors, CSP violations and requests leaving the origin. */
+/** Clerk's hosts (ADR 0001 §6): its Frontend API, images, bot protection. Nothing else may be contacted. */
+export function clerkHost(hostname) {
+  return /\.clerk\.accounts\.dev$/.test(hostname) || hostname === "img.clerk.com" || /\.protect\.clerk\.com$/.test(hostname) || hostname === "challenges.cloudflare.com";
+}
+
+/** A page that records page errors, CSP violations and requests leaving the origin (Clerk's excepted). */
 export async function watchedPage(context, problems) {
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
@@ -161,7 +149,8 @@ export async function watchedPage(context, problems) {
     if (/Content Security Policy|Refused to (apply|load|execute)/i.test(message.text())) problems.push(`CSP: ${message.text()}`);
   });
   page.on("request", (request) => {
-    if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(base).origin) problems.push(`external request: ${request.url()}`);
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== new URL(base).origin && !clerkHost(url.hostname)) problems.push(`external request: ${url.origin}`);
   });
   return page;
 }

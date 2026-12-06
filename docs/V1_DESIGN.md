@@ -2,6 +2,8 @@
 
 *Statut : **validé le 2026-11-27**, avec les arbitrages et décisions du §11. Base de départ : `v0.7.0`. Marché v1 : **Maroc uniquement** (loi 09-08, CNDP).*
 
+> **Remplacé en partie par l'[ADR 0001](adr/0001-clerk-identity.md) (2026-12-06)** : l'identité (mots de passe argon2id, sessions serveur, CSRF, second facteur TOTP maison, routes `/api/v2/auth/*`) est confiée à Clerk ; l'autorisation décrite ici (rôles, organisations, RLS, audit, consentements, anonymat, rétention) est inchangée. Les sections §2, §3, §4 et §6 qui décrivent l'identité gardent la conception d'origine pour l'historique.
+
 ---
 
 ## 0. Résumé

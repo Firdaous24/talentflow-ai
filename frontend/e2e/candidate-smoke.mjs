@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
-import { translatedWarnings } from "./platform.mjs";
+import { accountFor, allowTesting, backendApi, base, deleteThroughSpace, deleteUser, sessionToken, testEmail } from "./clerk.mjs";
+import { clerkHost, translatedWarnings } from "./platform.mjs";
 
-// Candidate space against the real stack (nginx -> FastAPI -> PostgreSQL, e-mails
-// in Mailpit): sign-up, CV upload and review, a pasted job post, criteria review,
-// documentary coverage with side-by-side evidence, honest gaps, a second CV
-// version, version diff, export and complete deletion. Fictional data only.
-const base = process.env.APP_URL ?? "http://host.docker.internal:5173";
-const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
-const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const email = `candidate-space-${run}@example.com`;
-const password = "a long fictional passphrase for e2e";
+// Candidate space against the real stack (nginx -> FastAPI -> PostgreSQL) with Clerk in test
+// mode: account, CV upload and review, a pasted job post, criteria review, documentary coverage
+// with side-by-side evidence, honest gaps, a second CV version, version diff, export and
+// complete deletion, here and in Clerk. Fictional data only.
+const email = testEmail("candidate-space");
 const JOB = "Backend Developer\nRequired qualifications:\n- Python\n- Docker\n- Fluent English\nPreferred qualifications:\n- Kubernetes\n- FastAPI\nTechnical environment: PostgreSQL, Redis\n";
 const cv = (skills) => `<html><body style="font-family:Arial;font-size:13px"><div style="white-space:pre-line">Name: Avery Example
 Email: avery@example.com
@@ -30,6 +27,7 @@ English: Fluent</div></body></html>`;
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+await allowTesting(context);
 const page = await context.newPage();
 page.setDefaultTimeout(20000);
 const pageErrors = [];
@@ -40,7 +38,8 @@ page.on("console", (message) => {
   if (/Content Security Policy/i.test(message.text())) cspViolations.push(message.text());
 });
 page.on("request", (request) => {
-  if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(base).origin) externalRequests.push(request.url());
+  const url = new URL(request.url());
+  if (/^https?:$/.test(url.protocol) && url.origin !== new URL(base).origin && !clerkHost(url.hostname)) externalRequests.push(url.origin);
 });
 
 async function pdf(skills) {
@@ -49,20 +48,6 @@ async function pdf(skills) {
   const bytes = await renderer.pdf({ format: "A4" });
   await renderer.close();
   return bytes;
-}
-
-async function verificationToken(address) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const search = await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`);
-    const { messages = [] } = await search.json();
-    for (const summary of messages) {
-      const message = await (await fetch(`${mailpit}/api/v1/message/${summary.ID}`)).json();
-      const match = message.Text?.match(/\/verify-email\?token=([A-Za-z0-9_-]+)/);
-      if (match) return match[1];
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`No verification e-mail for ${address}`);
 }
 
 const text = async (locator) => (await locator.textContent()).replace(/\s+/g, " ").trim();
@@ -83,20 +68,8 @@ async function confirm(review) {
 }
 
 try {
-  // Sign up as a candidate (French by default) and sign in.
-  await page.goto(`${base}/register/candidate`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("checkbox", { name: /^J'accepte/ }).check();
-  await page.getByRole("button", { name: "Créer mon compte", exact: true }).click();
-  await page.getByRole("heading", { name: "Vérifiez votre boîte de réception", exact: true }).waitFor();
-  await page.goto(`${base}/verify-email?token=${await verificationToken(email)}`);
-  await page.getByRole("button", { name: "Confirmer mon adresse", exact: true }).click();
-  await page.getByText("Adresse confirmée. Vous pouvez vous connecter.", { exact: true }).waitFor();
-  await page.goto(`${base}/login`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  // A candidate account (French by default): Clerk user, signed in, onboarded.
+  await accountFor(page, email, "candidate");
   const path = page.getByRole("region", { name: "Votre parcours" });
   await path.getByRole("link", { name: "Prochaine étape : Déposer mon CV" }).waitFor();
 
@@ -192,29 +165,28 @@ try {
   await nav().getByRole("link", { name: "Aperçu", exact: true }).click();
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Exporter mes données", exact: true }).click()]);
   const exported = JSON.parse(await readFile(await download.path(), "utf8"));
-  assert.equal(exported.account.email, email);
+  assert.equal(exported.account.email, email.toLowerCase());
   assert.deepEqual(exported.cv_versions.map((version) => version.number), [1, 2]);
   assert.match(exported.cv_versions[1].extracted_text, /Docker/);
   assert.equal(exported.cv_versions[0].original_pdf_base64, null);
   assert.equal(exported.job_posts[0].source_text, JOB);
-  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+  // Nothing of ours in the browser's storage: only Clerk's own session keys, and never CV text.
+  const stored = await page.evaluate(() => [localStorage, sessionStorage].flatMap((storage) => Object.keys(storage).map((key) => [key, storage.getItem(key)])));
+  assert.deepEqual(stored.filter(([key]) => !/^(__clerk|clerk)/i.test(key)).map(([key]) => key), []);
+  assert.ok(stored.every(([, value]) => !/Docker|Avery|FastAPI/.test(value ?? "")), "no CV content in browser storage");
 
-  // Deleting the account removes everything; the job post URL no longer answers.
-  const zone = page.locator("section", { has: page.getByRole("heading", { name: "Supprimer mon compte" }) });
-  await zone.getByLabel("Mot de passe actuel", { exact: true }).fill(password);
-  await zone.getByRole("button", { name: "Supprimer définitivement mon compte", exact: true }).click();
-  await page.getByText("Votre compte et ses données personnelles ont été supprimés.", { exact: true }).waitFor();
-  assert.equal((await page.request.get(`${base}/api/v2/me/cv/versions`)).status(), 401);
-  await page.goto(`${base}/login`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await page.getByText("Adresse e-mail ou mot de passe incorrect.", { exact: true }).waitFor();
+  // Deleting the account removes everything, here and in Clerk.
+  const token = await sessionToken(page);
+  await deleteThroughSpace(page, email);
+  assert.equal((await page.request.get(`${base}/api/v2/me/cv/versions`, { headers: { Authorization: `Bearer ${token}` } })).status(), 403, "the old token finds no account");
+  for (let attempt = 0; attempt < 20 && ((await backendApi("GET", `/users?email_address=${encodeURIComponent(email)}`)) ?? []).length; attempt += 1) await page.waitForTimeout(500);
+  assert.deepEqual(await backendApi("GET", `/users?email_address=${encodeURIComponent(email)}`), []);
 
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(cspViolations, []);
   console.log("candidate-smoke: CV versions, review, job post criteria, coverage counts, evidence, gaps, diff, export and deletion passed");
 } finally {
+  await deleteUser(email).catch(() => undefined);
   await browser.close();
 }

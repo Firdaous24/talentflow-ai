@@ -2,10 +2,11 @@
 
 import json
 
+import clerk_fake
 import pytest
 from conftest import SYNTHETIC_CVS, make_pdf
 from sqlalchemy import create_engine, text
-from v2_helpers import PASSWORD, csrf, sign_up, unsafe, upload_cv
+from v2_helpers import sign_up, unsafe, upload_cv
 
 from app.services.warning_codes import CODES
 from app.storage import files
@@ -209,11 +210,13 @@ def test_account_deletion_erases_rows_keys_and_files(candidate, v2_env, monkeypa
         assert upload_cv(candidate, make_pdf(CV_TEXT), keep_original=True).status_code == 201
     add_target(candidate)
     assert len(list((tmp_path / "cv_files").iterdir())) == 2
-    response = candidate.request("DELETE", "/api/v2/me", json={"password": PASSWORD}, headers={"X-CSRF-Token": csrf(candidate)})
+    subject = clerk_fake.CLERK.by_email("candidate@example.com")
+    response = candidate.delete("/api/v2/me")
     assert response.status_code == 204
+    assert clerk_fake.CLERK.deleted == [subject]  # The Clerk user goes too (ADR 0001).
     engine = create_engine(v2_env)
     with engine.connect() as connection:
-        for table in ("users", "candidate_profiles", "cv_versions", "cv_data_keys", "job_offers", "consents", "sessions"):
+        for table in ("users", "candidate_profiles", "cv_versions", "cv_data_keys", "job_offers", "consents", "clerk_deletions"):
             assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0, table
         actions = connection.scalars(text("SELECT action FROM audit_log ORDER BY id")).all()
     engine.dispose()
@@ -256,7 +259,7 @@ def test_without_the_data_key_cv_routes_answer_503_and_the_rest_works(candidate,
     assert (response.status_code, response.json()["detail"]["code"]) == (503, "encryption_not_configured")
     assert candidate.get("/api/v2/me/cv/versions").json() == []
     assert candidate.get("/api/v2/candidate/overview").status_code == 200
-    assert candidate.get("/api/v2/auth/me").status_code == 200
+    assert candidate.get("/api/v2/me/account").status_code == 200
     master_key.cache_clear()
 
 

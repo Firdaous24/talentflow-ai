@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { completeSecondFactor } from "./mfa.mjs";
-import { Api, base, mail, noHorizontalOverflow, PASSWORD, preferences, run, translatedWarnings, watchedPage } from "./platform.mjs";
+import { allowTesting, deleteUser, enrolTotp, signIn, signUpThroughForm, testEmail } from "./clerk.mjs";
+import { Api, base, noHorizontalOverflow, preferences, run, translatedWarnings, watchedPage } from "./platform.mjs";
 
 // Phase 11: the platform in Modern Standard Arabic, right to left. A candidate signs up through
-// the Arabic interface (Arabic e-mail), reads a coverage; a recruiter confirms the second factor
-// in Arabic, reads the anonymous ranking and the pipeline. Checks: <html lang="ar" dir="rtl">,
-// Arabic fonts, Western digits, user content kept in its own direction, directional icons
-// mirrored (never the logo), no horizontal overflow on a phone, the demo still English and
-// left to right, no CSP violation. Fictional accounts (example.com), deleted at the end.
+// Clerk's form in Arabic, then our onboarding, and reads a coverage; a recruiter meets the second
+// factor gate in Arabic, then reads the anonymous ranking and the pipeline. Checks: <html
+// lang="ar" dir="rtl">, Arabic fonts, Western digits, user content kept in its own direction,
+// addresses and codes left to right, directional icons mirrored (never the logo), no horizontal
+// overflow on a phone, the demo still English and left to right, no CSP violation. Fictional
+// accounts (+clerk_test@example.com), deleted here and in Clerk at the end.
 const ARABIC_DIGITS = /[٠-٩۰-۹]/;
 const problems = [];
 const browser = await chromium.launch({ headless: true });
@@ -16,7 +17,9 @@ const removals = [];
 let mirrored = 0;
 
 async function newContext() {
-  return browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  await allowTesting(context);
+  return context;
 }
 
 async function documentDirection(page) {
@@ -66,37 +69,35 @@ try {
   await page.reload();
   assert.deepEqual(await documentDirection(page), ["ar", "rtl"], "the direction is set before the first paint");
 
-  // Candidate sign-up through the Arabic interface; the e-mail comes in Arabic.
-  const candidate = `rtl-candidate-${run}@example.com`;
-  await page.goto(`${base}/register/candidate`);
-  await page.getByRole("heading", { name: "تسجيل مرشّح(ة)" }).waitFor();
+  // Candidate sign-up through Clerk's form in Arabic, then our onboarding in Arabic.
+  const candidate = testEmail("rtl-candidate");
+  removals.push(() => deleteUser(candidate));
+  await page.goto(`${base}/register`);
+  await page.getByRole("heading", { level: 1, name: "إنشاء حساب" }).waitFor();
+  await page.locator("input[name=emailAddress]").waitFor();
   await onPhone(page, "registration");
-  await page.getByLabel("البريد الإلكتروني", { exact: true }).fill(candidate);
-  await page.getByLabel("كلمة المرور", { exact: true }).fill(PASSWORD);
-  assert.equal(await page.getByLabel("البريد الإلكتروني", { exact: true }).getAttribute("dir"), "ltr", "addresses are typed left to right");
-  await page.getByRole("checkbox", { name: /^أوافق/ }).check();
-  await page.getByRole("button", { name: "إنشاء حسابي", exact: true }).click();
-  await page.getByRole("heading", { name: "تحقّق من صندوق الوارد" }).waitFor();
-  const welcomeMail = await mail(candidate);
-  assert.equal(welcomeMail.subject, "أكِّد عنوان بريدك الإلكتروني");
-  removals.push(async () => {
-    const api = new Api(candidateContext);
-    api.email = candidate;
-    await api.remove();
+  const form = await page.locator(".cl-rootBox").evaluate((root) => {
+    const box = root.getBoundingClientRect();
+    const label = root.querySelector("label").getBoundingClientRect();
+    return { direction: getComputedStyle(root).direction, labelNearRight: Math.abs(box.right - label.right) < Math.abs(label.left - box.left), email: getComputedStyle(root.querySelector("input[name=emailAddress]")).direction };
   });
-  await page.goto(`${base}/verify-email?token=${welcomeMail.token}`);
-  await page.getByRole("button", { name: "تأكيد عنواني", exact: true }).click();
-  await page.getByText("تم تأكيد العنوان. يمكنك الآن تسجيل الدخول.").waitFor();
-  await page.goto(`${base}/login`);
-  await page.getByLabel("البريد الإلكتروني", { exact: true }).fill(candidate);
-  await page.getByLabel("كلمة المرور", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
-  await completeSecondFactor(page, candidate, "ar"); // A candidate goes straight to the space.
+  assert.deepEqual(form, { direction: "rtl", labelNearRight: true, email: "ltr" }, "Clerk's form is right to left, addresses are typed left to right");
+  assert.doesNotMatch(await page.locator(".cl-rootBox").innerText(), /Enter your|Create a password|Continue/, "no English left in Clerk's form");
+  await signUpThroughForm(page, candidate);
+  await page.getByRole("heading", { level: 1, name: "أيّ فضاء تريد فتحه؟" }).waitFor();
+  await onPhone(page, "onboarding");
+  await page.getByRole("radio", { name: /أنا مرشّح/ }).check();
+  await page.getByRole("checkbox", { name: /أوافق على شروط الاستخدام/ }).check();
+  await page.getByRole("button", { name: "فتح فضائي", exact: true }).click();
+  await page.getByRole("heading", { level: 1, name: "مرحبًا", exact: true }).waitFor();
+  const candidateApi = new Api(candidateContext);
+  candidateApi.page = page;
+  candidateApi.email = candidate;
+  removals.push(() => candidateApi.remove());
   await checkIcons(page);
   await onPhone(page, "candidate space");
 
   // Coverage of a confirmed CV against a confirmed job post, read in Arabic.
-  const candidateApi = new Api(candidateContext);
   const { target } = await candidateApi.candidate({ number: 1, skills: ["Python", "Docker", "FastAPI"] });
   await page.goto(`${base}/account/offers/${target}`);
   const coverage = page.getByRole("region", { name: "التغطية التوثيقية" });
@@ -119,26 +120,21 @@ try {
   await translatedWarnings(cvReview.locator(".cv-warnings"), /^تحقّق من /);
   await checkIcons(page);
 
-  // Recruiter: Arabic e-mails and interface, second factor confirmed in Arabic.
+  // Recruiter in Arabic: nothing before an authenticator app is enrolled and verified (D11).
   const recruiterContext = await newContext();
   const recruiterApi = new Api(recruiterContext);
-  const recruiter = `rtl-recruiter-${run}@example.com`;
-  await recruiterApi.call("POST", "/api/v2/auth/register", { email: recruiter, password: PASSWORD, role: "recruiter", locale: "ar", accept_terms: true, marketing: false });
-  const recruiterMail = await mail(recruiter);
-  assert.equal(recruiterMail.subject, "أكِّد عنوان بريدك الإلكتروني");
-  await recruiterApi.call("POST", "/api/v2/auth/verify-email", { token: recruiterMail.token });
-  recruiterApi.email = recruiter;
+  const recruiter = testEmail("rtl-recruiter");
   removals.push(() => recruiterApi.remove());
+  await recruiterApi.signUp(recruiter, "recruiter", "ar", { secondFactor: false });
   const desk = await watchedPage(recruiterContext, problems);
   await preferences(desk, { language: "ar" });
-  await desk.goto(`${base}/login`);
-  await desk.getByLabel("البريد الإلكتروني", { exact: true }).fill(recruiter);
-  await desk.getByLabel("كلمة المرور", { exact: true }).fill(PASSWORD);
-  await desk.getByRole("button", { name: "تسجيل الدخول", exact: true }).click();
+  await desk.goto(`${base}/account`);
   await desk.getByRole("heading", { level: 1, name: "المصادقة الثنائية", exact: true }).waitFor();
-  assert.equal((await desk.request.get(`${base}/api/v2/orgs`)).status(), 403, "no recruiter data before the second factor");
+  await desk.getByRole("heading", { name: "إعداد تطبيق المصادقة" }).waitFor();
+  await assert.rejects(recruiterApi.call("GET", "/api/v2/orgs"), /403.*mfa_required/, "no recruiter data before the second factor");
   await onPhone(desk, "second factor");
-  await completeSecondFactor(desk, recruiter, "ar");
+  await enrolTotp(recruiterApi.page, recruiter);
+  await signIn(recruiterApi.page, recruiter, "/account");
   const { job } = await recruiterApi.recruiter({ organization: `أطلس للتوظيف (وهمي) ${run}`, cvs: [["Python", "Docker", "FastAPI"], ["Python"], ["Docker", "Kubernetes"]] });
 
   await desk.goto(`${base}/account/jobs/${job}`);
@@ -168,7 +164,7 @@ try {
 
   assert.ok(mirrored > 0, "at least one directional icon was checked");
   assert.deepEqual(problems, []);
-  console.log(`RTL smoke passed: Arabic home, sign-up, e-mails, coverage, second factor, ranking and pipeline (${mirrored} directional icons mirrored).`);
+  console.log(`RTL smoke passed: Arabic home, Clerk sign-up, onboarding, coverage, second factor gate, ranking and pipeline (${mirrored} directional icons mirrored).`);
 } finally {
   for (const remove of removals.reverse()) await remove().catch((error) => console.error(`cleanup: ${error.message}`));
   await browser.close();

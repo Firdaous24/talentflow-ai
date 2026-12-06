@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { completeSecondFactor } from "./mfa.mjs";
+import { accountFor, allowTesting, base, deleteThroughSpace, deleteUser, testEmail } from "./clerk.mjs";
+import { clerkHost } from "./platform.mjs";
 
 // Phase 10 against the real stack (nginx -> FastAPI -> PostgreSQL, worker, Mailpit):
 // recommendations ordered by what each offer leaves uncovered (never a proportion) with their evidence,
 // anonymous discovery limited to candidates who opted in to recruiter visibility,
 // immediate withdrawal, an explicit addition to the pipeline, in-app notifications only
 // under an explicit and revocable opt-in, and no e-mail at all. Fictional data only.
-const base = process.env.APP_URL ?? "http://host.docker.internal:5173";
-const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const password = "a long fictional passphrase for e2e";
 const organization = `Fictional Discovery Co ${run}`;
 const BACKEND = "Backend Developer\nRequired qualifications:\n- Python\n- Docker\n- Fluent English\nPreferred qualifications:\n- Kubernetes\n- FastAPI\nTechnical environment: PostgreSQL, Redis\n";
 const PLATFORM = "Platform Engineer\nRequired qualifications:\n- Docker\nPreferred qualifications:\n- Kubernetes\n";
@@ -36,6 +34,7 @@ const externalRequests = [];
 const cspViolations = [];
 async function newPage() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await allowTesting(context);
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -43,40 +42,22 @@ async function newPage() {
     if (/Content Security Policy/i.test(message.text())) cspViolations.push(message.text());
   });
   page.on("request", (request) => {
-    if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(base).origin) externalRequests.push(request.url());
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== new URL(base).origin && !clerkHost(url.hostname)) externalRequests.push(url.origin);
   });
   return page;
 }
 
-async function verificationToken(address) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const { messages = [] } = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`)).json();
-    for (const summary of messages) {
-      const match = (await (await fetch(`${mailpit}/api/v1/message/${summary.ID}`)).json()).Text?.match(/\/verify-email\?token=([A-Za-z0-9_-]+)/);
-      if (match) return match[1];
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`No verification e-mail for ${address}`);
-}
+const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
 const mailCount = async () => (await (await fetch(`${mailpit}/api/v1/messages?limit=1`)).json()).total;
 const text = async (locator) => (await locator.textContent()).replace(/\s+/g, " ").trim();
 
-async function signUp(page, role, email) {
-  await page.goto(`${base}/register/${role}`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("checkbox", { name: /^J'accepte/ }).check();
-  await page.getByRole("button", { name: "Créer mon compte", exact: true }).click();
-  await page.getByRole("heading", { name: "Vérifiez votre boîte de réception", exact: true }).waitFor();
-  await page.goto(`${base}/verify-email?token=${await verificationToken(email)}`);
-  await page.getByRole("button", { name: "Confirmer mon adresse", exact: true }).click();
-  await page.getByText("Adresse confirmée. Vous pouvez vous connecter.", { exact: true }).waitFor();
-  await page.goto(`${base}/login`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await completeSecondFactor(page, email);
+const accounts = new Map(); // page -> fictional address, for deletion and cleanup.
+async function signUp(page, role, label) {
+  const email = testEmail(label);
+  accounts.set(page, email);
+  await accountFor(page, email, role);
+  return email;
 }
 
 async function confirmedCv(page, number, skills) {
@@ -141,8 +122,8 @@ async function recommendationRows(page) {
 // Best-effort cleanup through the API when a run stops early, so no fictional account is left behind.
 async function deleteThroughApi(page) {
   try {
-    const { csrf_token: token } = await (await page.request.get(`${base}/api/v2/auth/csrf`)).json();
-    await page.request.delete(`${base}/api/v2/me`, { data: { password }, headers: { "X-CSRF-Token": token } });
+    const token = await page.evaluate(() => window.Clerk?.session?.getToken());
+    if (token) await page.request.delete(`${base}/api/v2/me`, { headers: { Authorization: `Bearer ${token}` } });
   } catch {
     /* The account is already gone, or the page was never signed in. */
   }
@@ -162,7 +143,7 @@ try {
   // Recruiter: organization, then a first open and public offer.
   const recruiter = await newPage();
   pages.push(recruiter);
-  await signUp(recruiter, "recruiter", `discovery-recruiter-${run}@example.com`);
+  await signUp(recruiter, "recruiter", "discovery-recruiter");
   await recruiter.getByLabel("Nom de l'organisation", { exact: true }).fill(organization);
   await recruiter.getByRole("button", { name: "Créer l'organisation", exact: true }).click();
   await recruiter.getByRole("list", { name: "Organisation" }).getByText(organization, { exact: true }).waitFor();
@@ -171,14 +152,14 @@ try {
   // Three registered candidates: A opts in to visibility and notifications, B to visibility only, C to nothing.
   const [a, b, c] = [await newPage(), await newPage(), await newPage()];
   pages.push(a, b, c);
-  await signUp(a, "candidate", `discovery-a-${run}@example.com`);
+  await signUp(a, "candidate", "discovery-a");
   await confirmedCv(a, 1, ["Python", "Docker", "FastAPI"]);
   await setVisible(a, true);
   await setNotifications(a, true);
-  await signUp(b, "candidate", `discovery-b-${run}@example.com`);
+  await signUp(b, "candidate", "discovery-b");
   await confirmedCv(b, 2, ["Python"]);
   await setVisible(b, true);
-  await signUp(c, "candidate", `discovery-c-${run}@example.com`);
+  await signUp(c, "candidate", "discovery-c");
   await confirmedCv(c, 3, ["Docker", "Kubernetes"]);
   const mailsBefore = await mailCount();
 
@@ -269,11 +250,7 @@ try {
 
   // Clean up: deleting the accounts removes the organization, its offers, matches and notifications.
   for (const page of [a, b, c, recruiter]) {
-    await page.goto(`${base}/account`);
-    const zone = page.locator("section", { has: page.getByRole("heading", { name: "Supprimer mon compte" }) });
-    await zone.getByLabel("Mot de passe actuel", { exact: true }).fill(password);
-    await zone.getByRole("button", { name: "Supprimer définitivement mon compte", exact: true }).click();
-    await page.getByText("Votre compte et ses données personnelles ont été supprimés.", { exact: true }).waitFor();
+    await deleteThroughSpace(page, accounts.get(page));
   }
 
   assert.deepEqual(pageErrors, []);
@@ -282,5 +259,6 @@ try {
   console.log("discovery-smoke: recommendations by uncovered criteria with evidence, anonymous discovery of opted-in candidates only, immediate withdrawal, explicit addition, opt-in notifications without e-mail passed");
 } finally {
   for (const page of pages) await deleteThroughApi(page);
+  for (const email of accounts.values()) await deleteUser(email).catch(() => undefined);
   await browser.close();
 }

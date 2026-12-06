@@ -26,6 +26,7 @@ COPY screenshots-phase11.mjs ./
 COPY rtl-smoke.mjs ./
 COPY a11y-smoke.mjs ./
 COPY mfa.mjs ./
+COPY clerk.mjs ./
 COPY platform.mjs ./
 COPY native-select.mjs ./
 CMD ["node", "smoke.mjs"]

@@ -1,12 +1,18 @@
 # Phase 6 — Comptes, rôles et PostgreSQL (v0.8.0)
 
-Première phase de la plateforme v1 ([V1_DESIGN.md](V1_DESIGN.md), §9). Elle livre les fondations : base obligatoire, comptes à rôle, sessions, consentements et pages publiques. La démo `/api/v1` reste publique et sans compte.
+Première phase de la plateforme v1 ([V1_DESIGN.md](V1_DESIGN.md), §9). Elle livre les fondations : base obligatoire, comptes à rôle, consentements et pages publiques. La démo `/api/v1` reste publique et sans compte.
+
+> **Identité avec Clerk ([ADR 0001](adr/0001-clerk-identity.md)).** Depuis la migration `0008`, l'inscription, la connexion, la vérification de l'adresse, les sessions et le second facteur sont confiés à Clerk ; le backend garde l'autorisation (rôles, organisations, RLS, audit, consentements, anonymat, rétention, effacement). Les mots de passe, sessions serveur, jetons CSRF et TOTP maison décrits dans les versions précédentes de ce document ont été retirés. Ce document décrit l'état actuel.
 
 ## Démarrer en local
 
 1. Copier `.env.example` en `.env`, puis générer le secret :
    `python -c "import secrets; print(secrets.token_urlsafe(48))"` → `TALENTFLOW_SECRET_KEY`.
    Le backend refuse toute valeur de moins de 32 caractères ou commençant par `change-me`.
+   Renseigner aussi `CLERK_PUBLISHABLE_KEY` et `CLERK_SECRET_KEY` d'une instance Clerk de **développement**
+   (tableau de bord Clerk → API keys ; `VITE_CLERK_PUBLISHABLE_KEY` est accepté comme synonyme). Dans le tableau de bord :
+   e-mail et mot de passe, **application d'authentification et codes de secours activés comme second facteur**,
+   « Require multi-factor authentication » désactivé, mode test activé.
 2. `docker compose up -d --build --wait`. Services lancés :
    - `db` ;
    - `migrate` (exécute `alembic upgrade head` puis s'arrête) ;
@@ -19,94 +25,96 @@ Première phase de la plateforme v1 ([V1_DESIGN.md](V1_DESIGN.md), §9). Elle li
    - démo : http://localhost:5173/ ;
    - e-mails capturés : http://localhost:8025 (Mailpit, aucun envoi externe).
 
-`SESSION_COOKIE_SECURE=false` n'est valable qu'en HTTP local (Compose). En ligne, le cookie reste `Secure` et porte le préfixe `__Host-`.
+Ouvrir l'interface exactement à l'adresse `APP_BASE_URL` (`http://localhost:5173`) : seuls les jetons émis pour cette origine
+(`azp`) sont acceptés, sauf ajout explicite dans `CLERK_AUTHORIZED_PARTIES`.
 
 ## API `/api/v2`
 
+Chaque requête porte `Authorization: Bearer <jeton de session Clerk>` ; aucun cookie n'est une preuve d'identité, il n'y a donc plus de jeton CSRF.
+
 | Route | Accès | Rôle |
 |---|---|---|
-| `GET /auth/csrf` | public | Jeton CSRF (double soumission signée, lié à la session) |
-| `POST /auth/register` | public | Inscription `{email, password, role, locale, accept_terms, marketing}` ; 202 identique que l'adresse existe ou non |
-| `POST /auth/verify-email` · `/verify-email/resend` | public | Jeton à usage unique, haché, 24 h |
-| `POST /auth/login` | public | Session côté serveur, rotation de l'identifiant ; refusée tant que l'e-mail n'est pas vérifié |
-| `POST /auth/password/forgot` · `/password/reset` | public | Jeton de 30 min ; la réinitialisation ferme toutes les sessions |
-| `POST /auth/logout` · `GET /auth/me` | connecté | Révocation immédiate en base |
-| `PATCH /me` · `DELETE /me` | connecté | Langue ; suppression du compte (mot de passe exigé) |
+| `GET /me/account` | jeton Clerk valide | Le compte local (rôle, organisations, état du second facteur) ; `403 onboarding_required` tant que l'inscription n'est pas finalisée |
+| `POST /onboarding` | jeton Clerk valide | Finalise le compte : `{role, locale, accept_terms, marketing}` ; l'adresse vérifiée est lue chez Clerk (API Backend) ; 10 par heure et par client |
+| `POST /webhooks/clerk` | public (signature Svix) | Événements utilisateur de Clerk : `user.updated` (adresse), `user.deleted` (effacement complet) ; chaque livraison traitée une fois |
+| `PATCH /me` · `DELETE /me` | connecté | Langue ; suppression du compte, ici puis chez Clerk (premier facteur vérifié depuis moins de 10 minutes : revérification Clerk) |
 | `GET /me/consents` · `PUT /me/consents/{purpose}` | connecté | Consentements séparés, datés, versionnés, retirables |
 | `POST/GET /orgs` · `GET /orgs/{id}` · `/orgs/{id}/members` | recruteur | Organisations minimales, filtrées par adhésion |
-| `GET /candidate/overview` | candidat | Espace candidat (les CV arrivent en phase 7) |
+| `GET /candidate/overview` | candidat | Espace candidat |
 
 Erreurs au format `{"detail": {"code", "message"}}` :
 
 | Code | Statut | Cas |
 |---|---|---|
-| `not_authenticated` | 401 | Pas de session valide |
-| `csrf_failed` | 403 | Méthode non sûre sans jeton CSRF valide |
+| `not_authenticated` | 401 | Jeton absent, mal formé, expiré, mal signé, d'une autre origine (`azp`) ou d'une session Clerk « pending » |
+| `onboarding_required` | 403 | Utilisateur Clerk sans compte local (rôle non choisi) |
+| `already_onboarded` · `email_not_verified` · `email_in_use` | 409 | Inscription déjà finalisée ; adresse non vérifiée chez Clerk ; adresse d'un autre compte (jamais de liaison silencieuse) |
+| `mfa_required` | 403 | Recruteur sans application d'authentification enrôlée **et** vérifiée dans la session |
+| `reverification_required` | 403 | Suppression du compte sans premier facteur récent |
 | `forbidden_role` | 403 | La route est réservée à un autre rôle |
 | `not_found` | 404 | Ressource d'une autre organisation, ou inexistante (même réponse) |
-| `invalid_credentials` | 401 | Identifiants refusés, sans distinguer e-mail inconnu et mauvais mot de passe |
-| `email_not_verified` | 403 | Connexion avant vérification de l'e-mail |
 | `too_many_attempts` | 429 | Limite atteinte, avec l'en-tête `Retry-After` |
 | `validation_error` | 422 | Champs invalides ; les valeurs soumises ne sont jamais renvoyées |
+| `identity_unavailable` | 503 | Clerk injoignable (clés JWKS ou API Backend) |
 | `service_not_configured` | 503 | Variables d'environnement absentes ou dangereuses ; `/api/v1` continue de répondre |
 
 ## Sécurité
 
-- **Mots de passe** :
-  - argon2id (m = 19 Mio, t = 2, p = 1), re-hash transparent si les paramètres changent ;
-  - 12 à 128 caractères, sans règle de composition.
-- **Sessions** :
-  - jeton aléatoire de 256 bits, dont seul le SHA-256 est stocké en base ;
-  - expiration absolue de 7 jours, inactivité de 12 h ;
-  - cookie `HttpOnly`, `SameSite=Lax`, `Secure` et préfixé `__Host-` par défaut.
-- **CSRF** :
-  - le jeton vaut HMAC(secret, graine du cookie CSRF `SameSite=Strict` + empreinte de la session) ;
-  - une connexion change donc le jeton ;
-  - vérifié par un middleware avant tout code de route.
+- **Jetons de session** (`app/auth/clerk.py`) :
+  - RS256 uniquement, clé tirée de la JWKS de l'instance (hôte déduit de la clé publiable), mise en cache une heure et relue si Clerk change de clé ;
+  - `iss` = l'API Frontend de l'instance ; `azp` dans `CLERK_AUTHORIZED_PARTIES` (défaut : `APP_BASE_URL`) ; `exp` et `nbf` à 5 s près ; `sub` et `sid` bien formés ;
+  - une session « pending » (tâche Clerk à terminer) est refusée.
+- **Second facteur des recruteurs** (décision D11, `REQUIRE_RECRUITER_MFA`, activé par défaut) : application d'authentification enrôlée chez Clerk
+  **et** second facteur vérifié dans la session (`fva`). Le code e-mail que Clerk demande sur un nouveau navigateur compte dans `fva`
+  mais n'est pas une application d'authentification : d'où la double condition. Limite documentée : en production, la MFA de Clerk
+  demande une offre payante ; `REQUIRE_RECRUITER_MFA=false` lève la règle tant qu'elle n'est pas souscrite.
 - **Limites de débit** (en mémoire, un seul worker uvicorn, décision D16) :
-  - échecs de connexion : 5 par minute et 20 par heure par compte ;
-  - tentatives de connexion : 30 par minute par client ;
-  - inscriptions : 10 par heure par client ;
-  - e-mails : 3 par heure par adresse ;
-  - chaque politique se règle par une variable `RATE_LIMIT_<NOM>` (par exemple `RATE_LIMIT_REGISTRATIONS_PER_CLIENT=10/3600`,
-    plusieurs fenêtres séparées par des virgules). Les valeurs par défaut sont celles ci-dessus ; une valeur invalide empêche le démarrage.
-    Seul l'override `compose.e2e.yaml`, réservé aux E2E locaux, relève les limites d'inscription et de connexion par client :
-    la configuration Compose par défaut n'en définit aucune (vérifié par un test).
-- **Énumération** : inscription, renvoi et oubli de mot de passe répondent 202 de façon identique. Une inscription sur une adresse existante envoie un e-mail d'avertissement au titulaire.
+  - finalisation du compte : 10 par heure par client (`RATE_LIMIT_ONBOARDINGS_PER_CLIENT`) ;
+  - inscription, connexion et second facteur : limités par Clerk ;
+  - chaque politique se règle par une variable `RATE_LIMIT_<NOM>` (plusieurs fenêtres séparées par des virgules) ; une valeur invalide
+    empêche le démarrage. Seul l'override `compose.e2e.yaml`, réservé aux E2E locaux, relève la limite de finalisation : la configuration
+    Compose par défaut n'en définit aucune (vérifié par un test).
 - **Frontière locale** : le contrôle `Host`/`Origin` et la limite JSON de 1 Mio s'appliquent aussi à `/api/v2`. Un nom d'hôte en ligne ne s'ajoute qu'explicitement, via `TALENTFLOW_ALLOWED_HOSTS`.
 - **En-têtes** :
-  - `/api/v2` : `no-store`, `no-referrer`, `nosniff`, `DENY` ;
-  - frontend : CSP stricte (`script-src 'self'` ; l'initialisation du thème est un fichier `/theme-init.js`), `X-Frame-Options`, `Permissions-Policy` et `Cross-Origin-Opener-Policy`.
+  - `/api/v2` : `no-store`, `no-referrer`, `nosniff`, `DENY`, CSP qui interdit tout contenu ;
+  - frontend : CSP stricte côté scripts (`script-src 'self'` plus la protection anti-robots de Clerk), `style-src 'unsafe-inline'` (risque accepté, ADR 0001 §6).
 - **Journal d'audit** :
-  - acteur pseudonymisé par HMAC, sans e-mail, mot de passe ni contenu ;
-  - chaque e-mail envoyé y laisse une entrée `email.sent` (depuis la phase 10) : le type de modèle et l'heure, le destinataire pseudonymisé, jamais l'adresse, l'objet ni le corps ;
+  - acteur pseudonymisé par HMAC, sans e-mail, mot de passe ni contenu ; jamais l'identifiant Clerk ;
+  - chaque e-mail envoyé y laisse une entrée `email.sent` : le type de modèle et l'heure, le destinataire pseudonymisé ;
   - un déclencheur PostgreSQL interdit `UPDATE` et n'autorise `DELETE` qu'au-delà de 12 mois (rétention A3).
 - **Suppression du compte** :
-  - mot de passe exigé ;
-  - efface l'utilisateur, ses sessions, jetons, consentements et adhésions ;
-  - une organisation sans autre membre est supprimée ; sinon la propriété passe au membre suivant ;
+  - premier facteur vérifié depuis moins de 10 minutes (Clerk le redemande au besoin) ; jamais bloquée par le second facteur ;
+  - efface l'utilisateur, ses consentements et adhésions, son CV chiffré et ses clés ; une organisation sans autre membre est supprimée,
+    sinon la propriété passe au membre suivant ;
+  - l'utilisateur Clerk est supprimé ensuite ; si Clerk est injoignable, seul son identifiant attend dans `clerk_deletions` et le worker réessaie ;
   - il ne reste qu'une entrée d'audit `account.deleted` pseudonymisée.
 
 ## Worker
 
 `python -m app.worker` effectue une passe de rétention toutes les heures (`WORKER_INTERVAL_SECONDS`) :
-- sessions expirées ou inactives ;
-- jetons d'e-mail expirés, ou utilisés depuis plus d'un jour ;
-- entrées d'audit de plus de 12 mois.
+- identifiants de livraison du webhook de plus de 24 heures ;
+- entrées d'audit de plus de 12 mois ;
+- suppressions Clerk en attente (`clerk_deletions`).
 
-Seuls des compteurs sont journalisés. La file d'import arrive en phase 8.
+Et, chaque jour (`WORKER_RECONCILE_SECONDS`), la **réconciliation** avec Clerk : les comptes dont l'utilisateur Clerk n'existe plus sont
+effacés complètement. La pile locale n'est pas joignable depuis Internet ; c'est donc la garantie, le webhook signé ne fait qu'accélérer
+une fois déployé. Si plus de la moitié des comptes liés (au-delà de cinq) semblent absents à la fois, la réconciliation refuse et le
+journalise (une clé secrète d'une autre instance répondrait « aucun utilisateur »).
+
+Seuls des compteurs sont journalisés.
 
 ## Tests
 
 | Niveau | Fichier | Contenu |
 |---|---|---|
-| Unitaire | `tests/test_v2_security.py` | argon2 et re-hash, jetons, CSRF, pseudonymes, limiteur (horloge simulée), configuration, UUID v7, middleware CSRF, frontière locale, 503 sans configuration |
-| Migrations | `tests/test_v2_migrations.py` | `upgrade` → `downgrade` → `upgrade`, absence de dérive modèles/migration, audit en ajout seul, contraintes |
-| API | `tests/test_v2_auth.py` | Parcours complet, cookie, énumération, jetons expirés ou réutilisés, session volée après déconnexion, rotation, inactivité, CSRF lié à la session, verrouillage, réinitialisation, consentements, suppression |
-| Autorisation | `tests/test_v2_authorization.py` | Matrice générée à partir de l'OpenAPI : chaque opération doit avoir une politique ; anonyme → 401, mauvais rôle → 403, autre organisation → 404, sans CSRF → 403 |
+| Unitaire | `tests/test_clerk.py` | Jetons valides, expirés, pas encore valides, mal signés, `none`/HS256, mauvais `iss`, `azp` absent ou étranger, session « pending » ; cache JWKS et rotation ; signature Svix (exemple publié) ; client de l'API Backend |
+| Unitaire | `tests/test_v2_security.py` | Jetons de revendication, pseudonymes, limiteur (horloge simulée), configuration, UUID v7, aucun cookie posé, frontière locale, 503 sans configuration |
+| Migrations | `tests/test_v2_migrations.py` | `upgrade` → `downgrade` → `upgrade`, `0008` réversible sans perte de compte, absence de dérive modèles/migration, audit en ajout seul, contraintes |
+| API | `tests/test_v2_identity.py` | Finalisation, adresse vérifiée, liaison jamais silencieuse, second facteur des recruteurs, revérification, suppression ici et chez Clerk (avec file d'attente), webhook signé/non signé/rejoué, réconciliation et garde-fou, purge des comptes non liés, consentements |
+| Autorisation | `tests/test_v2_authorization.py` | Matrice générée à partir de l'OpenAPI : chaque opération doit avoir une politique ; anonyme ou jeton invalide → 401, sans finalisation → 403, sans second facteur → 403, mauvais rôle → 403, autre organisation → 404 |
 | Worker | `tests/test_v2_worker.py` | Purges de rétention |
-| Frontend | `src/test/auth.test.tsx` | Accueil et avertissement, choix du rôle, validation et envoi de l'inscription, erreurs de connexion, espaces candidat et recruteur, déconnexion, suppression, langue, absence d'appel `/api/v2` dans la démo |
-| E2E | `e2e/auth-smoke.mjs` | Candidat FR et recruteur EN : inscription, vérification via Mailpit, connexion, cookie `HttpOnly`, révocation, CSRF, isolation des rôles, suppression ; CSP sans violation ; démo sans compte |
+| Frontend | `src/test/auth.test.tsx`, `src/test/secondFactor.test.tsx` | Formulaires Clerk sous nos titres, finalisation, jeton porteur sans cookie ni CSRF, suppression avec revérification, second facteur, lien de revendication, textes Clerk complétés en français et en arabe |
+| E2E | `e2e/auth-smoke.mjs` | Mode test de Clerk : candidat FR et recruteur EN, inscription dans le formulaire Clerk (code 424242), finalisation, enrôlement TOTP dans `<UserProfile>`, revérification, connexion, déconnexion, suppression ici et chez Clerk ; CSP sans violation ; démo sans compte |
 
 Les tests qui utilisent la base demandent `TEST_DATABASE_URL`, qui doit pointer vers une base **jetable** : les fixtures la migrent et la vident.
 - Sans cette variable, ils sont ignorés en local.
@@ -120,7 +128,7 @@ docker run -d --rm --name tf-test-pg -p 127.0.0.1:55432:5432 -e POSTGRES_DB=tale
 cd backend && TEST_DATABASE_URL=postgresql+psycopg://talentflow_test:test-only-local@127.0.0.1:55432/talentflow_test \
   .venv/Scripts/python.exe -m pytest -p no:cacheprovider -q
 
-# E2E comptes (stack Compose démarrée)
+# E2E comptes (stack démarrée avec compose.e2e.yaml ; la clé secrète Clerk vient de .env, jamais affichée)
 docker build -t talentflow-ai-browser-test:local frontend/e2e
-docker run --rm --ipc=host --add-host=host.docker.internal:host-gateway talentflow-ai-browser-test:local node auth-smoke.mjs
+docker run --rm --ipc=host --add-host=host.docker.internal:host-gateway --env-file .env talentflow-ai-browser-test:local node auth-smoke.mjs
 ```

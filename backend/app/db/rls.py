@@ -6,7 +6,7 @@ into transaction-local settings each time a transaction begins (and at once when
 changes), so it never outlives the transaction nor leaks to the next user of a pooled
 connection.
 
-- `app.user_id`: set by `deps.current_session` once the session cookie is checked;
+- `app.user_id`: set by `deps.current_identity` once the Clerk session token is checked;
 - `app.org_id`: set by `spaces.own_membership` once the membership is checked. It only
   narrows to the route's organization: the policies check the membership themselves;
 - `app.scope = 'system'`: the worker, and the cross-tenant steps that are part of the

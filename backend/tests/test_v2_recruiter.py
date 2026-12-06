@@ -8,7 +8,7 @@ import pytest
 from conftest import SYNTHETIC_CVS, make_pdf, new_v2_client
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
-from v2_helpers import csrf, fictional_cv, import_files, login, recruiter_job, run_worker, sign_up, unsafe, upload_cv
+from v2_helpers import fictional_cv, import_files, login, recruiter_job, run_worker, sign_up, unsafe, upload_cv
 
 from app.auth import mailer
 from app.db.models import utcnow
@@ -73,7 +73,7 @@ def test_import_review_anonymous_ranking_and_reasoned_reveal(recruiter, v2_env):
     pdfs = [make_pdf(fictional_cv(number, SKILLS[number])) for number in (1, 2, 3, 4)]
     batch, responses = import_files(client, org, job, [*pdfs, pdfs[0]])
     assert [response.json()["status"] for response in responses] == ["queued", "queued", "queued", "queued", "duplicate"]
-    not_pdf = client.post(f"/api/v2/orgs/{org}/imports/{batch}/files", files={"file": ("x.pdf", b"not a pdf", "application/pdf")}, headers={"X-CSRF-Token": csrf(client)})
+    not_pdf = client.post(f"/api/v2/orgs/{org}/imports/{batch}/files", files={"file": ("x.pdf", b"not a pdf", "application/pdf")})
     assert not_pdf.status_code == 415
     # The API only queued the files: nothing is parsed until the worker runs.
     assert client.get(f"/api/v2/orgs/{org}/jobs/{job}/review-queue").json() == []
@@ -230,7 +230,7 @@ def test_a_batch_of_200_files_is_queued_without_parsing_then_processed_by_the_wo
     pdfs = [make_pdf(fictional_cv(number, ["Python"] if number % 2 else ["Docker"])) for number in range(1, 201)]
     batch, responses = import_files(client, org, job, pdfs)
     assert all(response.status_code == 202 and response.json()["status"] == "queued" for response in responses)
-    extra = client.post(f"/api/v2/orgs/{org}/imports/{batch}/files", files={"file": ("x.pdf", pdfs[0], "application/pdf")}, headers={"X-CSRF-Token": csrf(client)})
+    extra = client.post(f"/api/v2/orgs/{org}/imports/{batch}/files", files={"file": ("x.pdf", pdfs[0], "application/pdf")})
     assert (extra.status_code, extra.json()["detail"]["code"]) == (409, "batch_full")
     assert sql(v2_env, "SELECT status, count(*) FROM import_items GROUP BY status") == [("queued", 200)]
     assert run_worker(v2_env)["files"] == 200

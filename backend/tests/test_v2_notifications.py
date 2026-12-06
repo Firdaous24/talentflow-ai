@@ -8,7 +8,6 @@ from conftest import make_pdf, new_v2_client
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from v2_helpers import (
-    PASSWORD,
     consent,
     login,
     open_offer,
@@ -28,7 +27,6 @@ from app.worker import run_once
 
 PLATFORM = "Platform Engineer\nRequired qualifications:\n- Docker\nPreferred qualifications:\n- Kubernetes\n"
 STRONG = ["Python", "Docker", "FastAPI"]
-VERIFICATION_SUBJECTS = {"Confirmez votre adresse e-mail"}
 
 
 def sql(url: str, statement: str, **params):
@@ -64,8 +62,8 @@ def test_nothing_is_created_without_the_opt_in_and_nothing_is_ever_e_mailed(v2_e
         for client in (recruiter, applicant, found):
             assert client.get("/api/v2/me/notifications").json() == {"enabled": False, "unread": 0, "items": []}
         assert sql(v2_env, "SELECT count(*) FROM notifications") == [(0,)]
-        # The only e-mails are the sign-up confirmations, through the mailer (Mailpit in Compose).
-        assert {mail.subject for mail in mailer.outbox} == VERIFICATION_SUBJECTS
+        # No e-mail at all: sign-up confirmations are Clerk's (ADR 0001), notifications never e-mail.
+        assert mailer.outbox == []
 
 
 def test_candidates_who_opted_in_hear_once_about_offers_published_after_their_opt_in(v2_env):
@@ -175,7 +173,7 @@ def test_profile_added_read_all_export_retention_and_account_deletion(v2_env):
             assert run_once(session, now=utcnow() + timedelta(days=89))["notifications"] == 0
             assert run_once(session, now=utcnow() + timedelta(days=91))["notifications"] == 2
         engine.dispose()
-        assert login(candidate, "registered1@example.com").status_code == 200  # The simulated clock also expired the session.
+        assert login(candidate, "registered1@example.com").status_code == 200  # A fresh session token after the simulated clock.
         assert login(recruiter, "recruiter@example.com").status_code == 200
         assert items(candidate) == []
         assert unsafe(candidate, "DELETE", "/api/v2/me/notifications").status_code == 204
@@ -184,7 +182,7 @@ def test_profile_added_read_all_export_retention_and_account_deletion(v2_env):
         open_offer(recruiter, org, PLATFORM.replace("Platform", "Cloud"))
         run_worker(v2_env)
         assert len(items(candidate)) == 1
-        assert unsafe(candidate, "DELETE", "/api/v2/me", {"password": PASSWORD}).status_code == 204
+        assert unsafe(candidate, "DELETE", "/api/v2/me").status_code == 204
         assert sql(v2_env, "SELECT count(*) FROM notifications") == [(0,)]
 
 

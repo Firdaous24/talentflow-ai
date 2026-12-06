@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
+import { accountFor, allowTesting, deleteThroughSpace, deleteUser, testEmail } from "./clerk.mjs";
 
 // Review captures of the phase 7 candidate space, light and dark, in French.
 // Creates one fictional candidate (example.com), captures the overview, the CV
@@ -8,8 +9,7 @@ import { chromium } from "playwright";
 const base = process.env.APP_URL ?? "http://host.docker.internal:5173";
 const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
 const out = process.env.OUT_DIR ?? "/out";
-const email = `screens-${Date.now().toString(36)}@example.com`;
-const password = "a long fictional passphrase for screenshots";
+const email = testEmail("screens-candidate");
 const JOB = "Backend Developer\nRequired qualifications:\n- Python\n- Docker\n- Fluent English\nPreferred qualifications:\n- Kubernetes\n- FastAPI\nTechnical environment: PostgreSQL, Redis\n";
 const CV = `<html><body style="font-family:Arial;font-size:13px"><div style="white-space:pre-line">Name: Avery Example
 Email: avery@example.com
@@ -29,20 +29,9 @@ English: Fluent</div></body></html>`;
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
+await allowTesting(context);
 const page = await context.newPage();
 page.setDefaultTimeout(20000);
-
-async function token() {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const { messages = [] } = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json();
-    for (const summary of messages) {
-      const match = (await (await fetch(`${mailpit}/api/v1/message/${summary.ID}`)).json()).Text?.match(/\/verify-email\?token=([A-Za-z0-9_-]+)/);
-      if (match) return match[1];
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error("no verification e-mail");
-}
 
 async function top(id) {
   await page.evaluate((target) => {
@@ -62,19 +51,7 @@ try {
   const pdf = await renderer.pdf({ format: "A4" });
   await renderer.close();
 
-  await page.goto(`${base}/register/candidate`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("checkbox", { name: /^J'accepte/ }).check();
-  await page.getByRole("button", { name: "Créer mon compte", exact: true }).click();
-  await page.getByRole("heading", { name: "Vérifiez votre boîte de réception" }).waitFor();
-  await page.goto(`${base}/verify-email?token=${await token()}`);
-  await page.getByRole("button", { name: "Confirmer mon adresse" }).click();
-  await page.getByText("Adresse confirmée. Vous pouvez vous connecter.").waitFor();
-  await page.goto(`${base}/login`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  await accountFor(page, email, "candidate");
   await page.getByRole("region", { name: "Votre parcours" }).waitFor();
 
   await page.goto(`${base}/account/cv`);
@@ -111,13 +88,10 @@ try {
     await shot("candidate-gaps", theme);
   }
 
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${base}/account`);
-  const zone = page.locator("section", { has: page.getByRole("heading", { name: "Supprimer mon compte" }) });
-  await zone.getByLabel("Mot de passe actuel", { exact: true }).fill(password);
-  await zone.getByRole("button", { name: "Supprimer définitivement mon compte" }).click();
-  await page.getByText("Votre compte et ses données personnelles ont été supprimés.").waitFor();
+  await page.evaluate(() => ["talentflow-theme", "talentflow-language"].forEach((key) => localStorage.removeItem(key)));
+  await deleteThroughSpace(page, email);
   console.log(`screenshots written to ${out}; the fictional account was deleted`);
 } finally {
+  await deleteUser(email).catch(() => undefined);
   await browser.close();
 }

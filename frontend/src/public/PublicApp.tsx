@@ -1,21 +1,27 @@
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Layers3 } from "lucide-react";
-import { AuthProvider, useAuth } from "../auth/AuthContext";
+import { UnconfiguredAuthProvider, useAuth } from "../auth/AuthContext";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { LANGUAGES, currentLanguage, direction, setLanguage } from "../i18n";
 import { AccountSpace } from "./AccountSpace";
 import { Claim } from "./Claim";
-import { ForgotPassword, ResetPassword } from "./Password";
 import { Legal } from "./Legal";
-import { Login } from "./Login";
-import { Register, RoleChoice } from "./Register";
-import { VerifyEmail } from "./VerifyEmail";
+import { Onboarding } from "./Onboarding";
+import { Notice } from "./shared";
 import { Welcome } from "./Welcome";
+import { loadRuntimeConfig } from "../auth/runtime";
+import type { RuntimeConfig } from "../auth/runtime";
+
+// Clerk (identity) loads on demand, only in the account area: never in the demo workbench.
+const ClerkRoot = lazy(() => import("../auth/ClerkRoot"));
+const SignInPage = lazy(() => import("./ClerkPages").then((module) => ({ default: module.SignInPage })));
+const SignUpPage = lazy(() => import("./ClerkPages").then((module) => ({ default: module.SignUpPage })));
 import "./public.css";
 
 /** Paths served by the public shell; every other path stays in the demo workbench. */
-export const PUBLIC_PATHS = ["/welcome", "/register", "/login", "/verify-email", "/forgot-password", "/reset-password", "/account", "/legal", "/claim"];
+export const PUBLIC_PATHS = ["/welcome", "/register", "/login", "/onboarding", "/account", "/legal", "/claim"];
 
 export function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
@@ -46,8 +52,8 @@ function Header() {
       </Link>
       <nav className="public-nav" aria-label={t("common.nav.label")}>
         <NavLink to="/" end className="public-nav-link">{t("common.nav.demo")}</NavLink>
-        {state.status === "authenticated" ? (
-          <Link to="/account" className="button primary">{t("common.nav.account")}</Link>
+        {state.status === "authenticated" || state.status === "onboarding" ? (
+          <Link to={state.status === "onboarding" ? "/onboarding" : "/account"} className="button primary">{t("common.nav.account")}</Link>
         ) : (
           <>
             <NavLink to="/login" className="public-nav-link">{t("common.nav.login")}</NavLink>
@@ -63,7 +69,13 @@ function Header() {
   );
 }
 
-function Shell() {
+/** Without Clerk's key, sign-in and sign-up say so; the demo keeps working. */
+function AccountsUnavailable() {
+  const { t } = useTranslation();
+  return <div className="auth-page"><Notice tone="warning">{t("common.errors.notConfigured")}</Notice></div>;
+}
+
+function Shell({ clerk }: { clerk: boolean }) {
   const { t } = useTranslation();
   return (
     <div className="public" lang={currentLanguage()} dir={direction(currentLanguage())}>
@@ -75,12 +87,9 @@ function Shell() {
       <main id="public-main" className="public-main">
         <Routes>
           <Route path="/welcome" element={<Welcome />} />
-          <Route path="/register" element={<RoleChoice />} />
-          <Route path="/register/:role" element={<Register />} />
-          <Route path="/verify-email" element={<VerifyEmail />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/register/*" element={clerk ? <Suspense fallback={null}><SignUpPage /></Suspense> : <AccountsUnavailable />} />
+          <Route path="/login/*" element={clerk ? <Suspense fallback={null}><SignInPage /></Suspense> : <AccountsUnavailable />} />
+          <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/account/*" element={<AccountSpace />} />
           <Route path="/legal/:page" element={<Legal />} />
           <Route path="/claim" element={<Claim />} />
@@ -100,9 +109,16 @@ function Shell() {
 export function PublicApp() {
   // Re-render on language change through useTranslation inside Shell.
   useTranslation();
-  return (
-    <AuthProvider>
-      <Shell />
-    </AuthProvider>
-  );
+  const [config, setConfig] = useState<RuntimeConfig | null>(null);
+  useEffect(() => {
+    let active = true;
+    void loadRuntimeConfig().then((value) => active && setConfig(value));
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (!config) return null;
+  const key = config.clerkPublishableKey;
+  if (!key) return <UnconfiguredAuthProvider><Shell clerk={false} /></UnconfiguredAuthProvider>;
+  return <Suspense fallback={null}><ClerkRoot publishableKey={key}><Shell clerk /></ClerkRoot></Suspense>;
 }
