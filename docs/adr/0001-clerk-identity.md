@@ -1,6 +1,6 @@
 # ADR 0001 — Identity with Clerk, authorization in the backend
 
-- **Status:** proposed (2026-12-05), waiting for approval before any code
+- **Status:** accepted (2026-12-06), with the owner's decisions recorded in [Decisions of the owner](#decisions-of-the-owner-2026-12-06) and what the implementation showed in [Implementation notes](#implementation-notes)
 - **Branch:** `feat/clerk-auth`
 - **Replaces:** the account authentication of phase 6 and the second factor of phase 11, which covered passwords, server sessions, double-submit CSRF and home-made TOTP ([accounts_phase6.md](../accounts_phase6.md), [security_compliance_phase11.md](../security_compliance_phase11.md))
 
@@ -62,18 +62,19 @@ The demo API (`/api/v1`) has no accounts and is not affected.
   - Without ambient credentials there is no CSRF surface. The CSRF middleware, the `/auth/csrf` route and the cookies are removed.
   - The `Host`/`Origin` allow-list (`local_requests_only`) and the body size limits stay.
 - **Checks on the token:**
-  - **Signature:** RS256 only, other algorithms refused. The key is either the instance's PEM public key from `CLERK_JWT_KEY` (networkless, the default) or the Frontend API JWKS fetched once and cached.
+  - **Signature:** RS256 only, other algorithms refused. The key comes from the instance's JWKS (`https://<Frontend API>/.well-known/jwks.json`, the host decoded from the publishable key), fetched once and cached for an hour; an unknown key id fetches the set again (key rotation), at most once every 30 seconds. There is no `CLERK_JWT_KEY` (owner's decision).
   - **`iss`:** must equal the instance's Frontend API URL.
   - **`azp`:** must be in `CLERK_AUTHORIZED_PARTIES`, the frontend origins. Clerk session tokens carry no `aud` claim, so `azp` is the audience check Clerk documents; a missing `azp` is refused.
   - **`exp` and `nbf`:** checked with at most 5 seconds of leeway.
-  - **`sub` and `sid`:** must be present.
+  - **`sub` and `sid`:** must be present and well formed (`user_…`, `sess_…`).
+  - **`sts`:** a session still "pending" (a Clerk task to finish, such as a new password) is refused, as Clerk's own SDKs treat it as signed out.
 - **Errors:**
   - an invalid, expired or wrongly signed token → `401 not_authenticated`;
   - a valid token for a Clerk user who has not finished onboarding → `403 onboarding_required`;
   - the wrong role → `403 forbidden_role`, unchanged;
   - another organization's resource → `404`, unchanged.
 - **RLS.** The context is set exactly as today from the **internal** user id (`app.user_id`, `app.org_id`, `app.scope`). The Clerk id never reaches a policy.
-- **Library.** PyJWT with `cryptography`, already a dependency, plus `svix` for webhooks. Both are small and audited, and both are pinned in `requirements.lock` the usual way. The Clerk Python SDK is only needed for Backend API calls; if those three calls stay simple, plain `httpx` is enough, and that is the default choice.
+- **Library.** PyJWT with `cryptography`, already a dependency. The Svix signature is checked in our own code (HMAC-SHA256, checked against Svix's published example), so no `svix` package. The Backend API calls use plain `httpx`; no Clerk Python SDK.
 
 ### 3. User lifecycle
 
@@ -99,7 +100,9 @@ The demo API (`/api/v1`) has no accounts and is not affected.
 
 - **Clerk settings.** In the Clerk dashboard, TOTP and backup codes are enabled as second factors. The global « Require multi-factor authentication » switch stays **off**, because it would force candidates too. SMS is not enabled.
 - **Enforcement by the backend.**
-  - A recruiter's request is accepted only if the token's `fva` claim shows a second factor verified in this session (`fva[1] >= 0`). Otherwise the answer is `403 mfa_required`, the same code as today, and the interface shows the embedded `<UserProfile>` security section to enrol, then asks for the second factor through Clerk's reverification.
+  - A recruiter's request is accepted only if **both** hold: the token's `fva` claim shows a second factor verified in this session (`fva[1] >= 0`), **and** the Clerk user has an authenticator app enrolled (`totp_enabled`, read through the Backend API; a positive answer is kept 5 minutes, and a `user.updated` webhook forgets it). Otherwise the answer is `403 mfa_required`, the same code as today, and the interface shows the embedded `<UserProfile>` security section to enrol, then asks for the code through Clerk's reverification. If Clerk cannot be asked, the answer is `503 identity_unavailable`, never a pass.
+  - Why both: Clerk's `fva` also counts the e-mail code Clerk asks when a password sign-in comes from a new browser ("client trust"). That code is not an authenticator, so `fva` alone would let a recruiter without one through on a new device (found in implementation, see the notes).
+  - **Configurable** (owner's decision): `REQUIRE_RECRUITER_MFA`, on by default, on in development and tests. It can be turned off on a production instance until a paid Clerk plan provides MFA there. This is a documented limit (README, `LEGAL_REVIEW.md`), not a silent fallback.
   - Candidates are not required to use a second factor, as today.
 - **Sensitive actions.** Account deletion requires a first factor verified in the last 10 minutes (`fva[0] <= 10`, Clerk reverification). This replaces the password re-entry.
 - **Cost.** In production, Clerk's MFA requires a paid plan. A development instance is free for building and testing.
@@ -192,9 +195,13 @@ Only names appear in the repository. Values live in `.env`, which is never read,
 |---|---|---|
 | `CLERK_PUBLISHABLE_KEY` | frontend (runtime config file written at container start, not baked into the image), backend (Frontend API host) | Clerk dashboard → API keys |
 | `CLERK_SECRET_KEY` | backend (Backend API: read e-mail, delete user, reconciliation), E2E (testing tokens) | Clerk dashboard → API keys |
-| `CLERK_JWT_KEY` | backend (networkless verification) | Clerk dashboard → API keys → JWKS public key (PEM); optional, otherwise the JWKS is fetched |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | backend (`whsec_…`) | Clerk dashboard → Webhooks, once an endpoint URL exists |
-| `CLERK_AUTHORIZED_PARTIES` | backend | not secret: `http://localhost:5173` locally |
+| `CLERK_AUTHORIZED_PARTIES` | backend | not secret; empty means `APP_BASE_URL` (`http://localhost:5173` locally); the E2E override adds `http://host.docker.internal:5173` |
+| `REQUIRE_RECRUITER_MFA` | backend | not secret; `true` by default |
+
+`VITE_CLERK_PUBLISHABLE_KEY` (the name Clerk's quickstart uses) is accepted as a synonym of `CLERK_PUBLISHABLE_KEY` by Compose and the backend. The frontend image reads the key at container start (`/runtime-config.json`), never at build time.
+
+**Dashboard settings** (development instance, and the same later in production): e-mail and password; **Authenticator application and backup codes enabled as second factors**; the global « Require multi-factor authentication » off; **Test mode on** for development; Google as the social provider. Organizations are not used.
 
 ### 10. Tests
 
@@ -236,11 +243,36 @@ Only names appear in the repository. Values live in `.env`, which is never read,
 
 **Costs and risks:**
 
-- **Local-first is weakened.** Signing in needs the Internet and Clerk's availability; a Clerk outage blocks sign-in, though not the demo. Token checks stay local (networkless).
-- **CSP.** `style-src` gains `'unsafe-inline'`, and third-party hosts are added for bot protection.
-- **Transfer of identity data to the United States** needs a legal decision before any real use.
+- **Local-first is weakened.** Signing in needs the Internet and Clerk's availability; a Clerk outage blocks sign-in, though not the demo. Token checks stay local once the JWKS is cached; a recruiter's request also asks Clerk whether an authenticator is enrolled (at most every 5 minutes).
+- **CSP. Accepted risk (owner's decision).** `style-src` gains `'unsafe-inline'`, and third-party hosts are added for bot protection. Scripts stay without `'unsafe-inline'`.
+- **Transfer of identity data to the United States. Accepted risk for the demo (owner's decision)**, recorded in `LEGAL_REVIEW.md` and the privacy policy; a legal decision (CNDP) is still needed before any real use.
 - **Vendor dependency.** The internal user id stays the key of all our data, so leaving Clerk later means relinking identities, not migrating data.
-- **Price.** A paid plan is needed for MFA in production.
+- **Price.** A paid plan is needed for MFA in production; until then `REQUIRE_RECRUITER_MFA=false` lifts the recruiter rule there (documented limit).
+- **Sign-out is not revocation.** A session token stays valid until it expires (one minute); the backend does not ask Clerk on each request. Clerk ends the session itself at once.
+
+## Decisions of the owner (2026-12-06)
+
+1. **No real account to migrate.** The owner deleted the only non-fictional test account; a count confirmed zero accounts before the migration. Accounts made before Clerk would stay unlinked; `python -m app.ops purge_unlinked_accounts` (dry run by default) erases them on request.
+2. **Webhook:** the daily reconciliation alone for now; the signed webhook is ready for a deployment, with no tunnel.
+3. **Second factor of recruiters:** a backend rule, `REQUIRE_RECRUITER_MFA`, on in development and tests, which can be turned off in production while there is no paid Clerk plan. The limit is written down here, in the README and in `LEGAL_REVIEW.md`.
+4. **Accepted risks:** the transfer of identity data to the United States, and `style-src 'unsafe-inline'`. Both are listed in `LEGAL_REVIEW.md`, the privacy policy names Clerk and the transfer.
+5. **No `CLERK_JWT_KEY`:** the JWKS of the instance, derived from the publishable key, cached and refreshed on rotation, with `iss`, `azp`, `exp`, `nbf`, `sub` and `sid` checked.
+6. **Test mode** is on for the development instance; the GitHub secrets `CLERK_TEST_PUBLISHABLE_KEY` and `CLERK_TEST_SECRET_KEY` feed the `clerk-contract` CI job.
+
+## Implementation notes
+
+What building it showed, and what was decided in the code:
+
+- **Client trust and `fva`.** On a new browser, Clerk asks for an e-mail code after a correct password, and counts it in `fva[1]`. Hence the recruiter rule above: an enrolled authenticator **and** a verified second factor.
+- **Backend API tokens carry no `azp`** (they have no browser origin). The `clerk-contract` job mints one, checks everything our verifier checks except `azp`, and deletes its user. Browser tokens always carry `azp`, and the verifier still requires it.
+- **Testing tokens** are fetched from the Backend API by the E2E helper (`frontend/e2e/clerk.mjs`) and added to Frontend API requests, the mechanism Clerk's `@clerk/testing` uses, without adding that package to the image.
+- **Clerk does not change the URL between the steps of a form.** Our heading replaces Clerk's on the first step only, recognised by its address field, so later steps keep Clerk's own instructions (« check your e-mail »).
+- **Clerk's marks stay in English**: « Secured by Clerk » (kept in its left-to-right order in Arabic) and, on development instances only, « Development mode ».
+- **Addresses and one-time codes** are typed left to right in Arabic, as in our own forms before.
+- **Account deletion** goes through our own button only; Clerk's « delete account » section is hidden in the embedded settings, so an erasure is always complete here first.
+- **Mass-erasure guard.** A secret key of another Clerk instance would answer « no such user » for everyone: the reconciliation then refuses to erase more than half of the linked accounts at once (beyond five), and leaves an audit entry.
+- **Claim links.** The token of a claim link is held in memory while the person signs up or in, never stored and never put in a URL sent to Clerk; a Google redirect loses it, and the person reopens the link.
+- **Downloads** (original CV, PDF report) are fetched with the session token, then saved by the browser: a plain link would carry no credential.
 
 ## Alternatives considered
 
@@ -273,5 +305,7 @@ Each step is one or more commits on `feat/clerk-auth`. The full suite runs at th
    - `accounts_phase6.md` and `security_compliance_phase11.md` updated;
    - `LEGAL_REVIEW.md`, the privacy policy, the README, the CHANGELOG (« Unreleased ») and `BACKUP_RUNBOOK.md` (the `talentflow_app` role is unchanged; sessions are no longer in backups).
 9. **Validation:** ruff, pytest with the real restore, ESLint, tsc, vitest, build, the stack rebuilt, the 17 E2E, then the PR, a green CI, and a stop.
+
+**Status of the plan (2026-12-06).** Steps 1 to 8 are done. Step 9: the backend suite, vitest, ESLint, tsc and the build pass; the E2E scripts that create recruiters need the authenticator app enabled in the Clerk dashboard (see Configuration).
 
 **Rollback.** Until the merge, `main` is untouched. After a merge, `alembic downgrade` to `0007` and the previous image bring the old authentication back, but accounts created through Clerk cannot sign in to it.
