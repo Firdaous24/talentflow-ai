@@ -1,0 +1,29 @@
+# Sourced by the nginx image entrypoint before the templates are filled (an .envsh file is
+# sourced, so its exports reach envsubst). Derives the instance's Frontend API host from the
+# publishable key (pk_<env>_<base64 of "host$">), for the Content-Security-Policy. Never prints
+# the key. Without a valid key, accounts stay unavailable and the CSP allows no Clerk host.
+CLERK_PUBLISHABLE_KEY="${CLERK_PUBLISHABLE_KEY:-}"
+CLERK_CONNECT_SRC=""
+case "$CLERK_PUBLISHABLE_KEY" in
+  pk_test_*|pk_live_*)
+    encoded="${CLERK_PUBLISHABLE_KEY#pk_*_}"
+    while [ $(( ${#encoded} % 4 )) -ne 0 ]; do encoded="${encoded}="; done
+    host="$(printf '%s' "$encoded" | base64 -d 2>/dev/null | tr -d '$')"
+    if printf '%s' "$host" | grep -Eq '^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$'; then
+      CLERK_CONNECT_SRC="https://${host}"
+    else
+      echo "10-clerk.envsh: the publishable key does not name a valid Frontend API host" >&2
+      CLERK_PUBLISHABLE_KEY=""
+    fi
+    ;;
+  "")
+    echo "10-clerk.envsh: CLERK_PUBLISHABLE_KEY is not set; accounts are unavailable" >&2
+    ;;
+  *)
+    echo "10-clerk.envsh: CLERK_PUBLISHABLE_KEY is not a publishable key" >&2
+    CLERK_PUBLISHABLE_KEY=""
+    ;;
+esac
+export CLERK_PUBLISHABLE_KEY CLERK_CONNECT_SRC
+# Only these two variables are substituted in the templates.
+export NGINX_ENVSUBST_FILTER="^CLERK_(PUBLISHABLE_KEY|CONNECT_SRC)$"

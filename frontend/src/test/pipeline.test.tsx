@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { resetCsrf } from "../auth/api";
 import { i18n } from "../i18n";
 
 type Handler = (body: Record<string, unknown> | undefined, query: URLSearchParams) => [number, unknown?];
@@ -31,8 +30,7 @@ const event = (from: string, to: string) => ({ id: `e-${from}-${to}`, at: "2026-
 function server(handlers: Record<string, Handler>): Call[] {
   const calls: Call[] = [];
   const all: Record<string, Handler> = {
-    "GET /api/v2/auth/csrf": () => [200, { csrf_token: "csrf-token" }],
-    "GET /api/v2/auth/me": () => [200, recruiter],
+    "GET /api/v2/me/account": () => [200, recruiter],
     "GET /api/v2/me/consents": () => [200, consents],
     "GET /api/v2/orgs/o-1/jobs/j-1": () => [200, job],
     "GET /api/v2/orgs/o-1/pipeline-stages": () => [200, STAGES],
@@ -55,7 +53,6 @@ const column = (name: string) => screen.findByRole("region", { name });
 const noteWith = (text: string) => screen.getAllByRole("note").find((note) => note.textContent?.includes(text)) as HTMLElement;
 
 beforeEach(async () => {
-  resetCsrf();
   await i18n.changeLanguage("fr");
 });
 afterEach(() => {
@@ -217,15 +214,21 @@ describe("Evidence report and guided review (phase 9)", () => {
         reports = [report("ready")];
         return [202, report("queued")];
       },
+      "GET /api/v2/orgs/o-1/reports/r-1/pdf": () => [200, "%PDF-fictional"],
     });
     renderAt("/account/jobs/j-1?match=m-1");
     const tool = await screen.findByRole("group", { name: "Rapport de preuves (PDF)" });
     expect(tool).toHaveTextContent("Anonyme, sauf si l'identité a été révélée avant la demande. Conservé 30 jours.");
     await user.click(within(tool).getByRole("button", { name: "Générer le rapport PDF" }));
     expect(calls.find((call) => call.method === "POST" && call.path.endsWith("/reports"))?.body).toEqual({ locale: "fr" });
-    const link = await within(tool).findByRole("link", { name: "Télécharger le PDF (2 p.)" });
-    expect(link).toHaveAttribute("href", "/api/v2/orgs/o-1/reports/r-1/pdf");
-    expect(link).toHaveAttribute("download");
+    // The PDF is fetched with the session token (ADR 0001: no cookie), then saved by the browser.
+    const createObjectURL = vi.fn(() => "blob:report");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);  // jsdom cannot navigate.
+    await user.click(await within(tool).findByRole("button", { name: "Télécharger le PDF (2 p.)" }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+    const [, init] = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/api/v2/orgs/o-1/reports/r-1/pdf")) ?? [];
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-session-token");
     expect(tool).toHaveTextContent("anonyme");
   });
 

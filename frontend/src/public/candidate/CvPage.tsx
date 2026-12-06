@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Download, FileUp, GitCompareArrows, History as HistoryIcon } from "lucide-react";
-import { API_BASE_URL } from "../../api";
+import { downloadFile } from "../../auth/api";
 import { authApi } from "../../auth/api";
 import type { CVVersionSummary } from "../../auth/api";
 import { Badge, Skeleton } from "../../components/ui";
@@ -142,10 +142,10 @@ function Review({ detail, onSaved }: { detail: CVVersionDetail; onSaved: (detail
       </div>
       {readOnly && <Notice tone="info">{t("candidate.cv.readOnly")}</Notice>}
       {detail.has_original && (
-        <a className="button ghost" href={`${API_BASE_URL}/api/v2/me/cv/versions/${detail.id}/original`} download>
+        <button type="button" className="button ghost" onClick={() => void downloadFile(`/api/v2/me/cv/versions/${detail.id}/original`, "cv-original.pdf").catch((error) => setFailure(toFailure(error)))}>
           <Download size={15} aria-hidden="true" />
           {t("candidate.cv.downloadOriginal")}
-        </a>
+        </button>
       )}
       <div className="cv-warnings">
         <h3>{t("candidate.cv.warningsTitle")}</h3>

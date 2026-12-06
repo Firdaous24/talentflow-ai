@@ -1,17 +1,16 @@
 import { API_BASE_URL } from "../api";
 
 /**
- * Client for /api/v2 (accounts). The session lives in an httpOnly cookie that
- * JavaScript never reads; unsafe requests carry the CSRF token from
- * GET /api/v2/auth/csrf, refreshed once if the server rejects it.
+ * Client for /api/v2 (accounts). Identity is Clerk's (ADR 0001): every request carries
+ * `Authorization: Bearer <session token>`, taken from Clerk's `getToken()` (short-lived, refreshed
+ * by Clerk). No cookie is a credential, so there is no CSRF token any more.
  */
 export type Role = "candidate" | "recruiter" | "admin";
 export type Locale = "fr" | "en" | "ar";
 export interface OrganizationSummary { id: string; name: string; org_role: "owner" | "member" }
-/** Second factor (phase 11): mandatory for recruiters, confirmed once per session. */
-export interface MfaState { required: boolean; enabled: boolean; verified: boolean }
+/** Second factor (phase 11, ADR 0001): enrolled and checked by Clerk, required for recruiters by our backend. */
+export interface MfaState { required: boolean; verified: boolean }
 export interface Account { id: string; email: string; role: Role; locale: Locale; email_verified: boolean; created_at: string; organizations: OrganizationSummary[]; mfa: MfaState }
-export interface MfaSetup { secret: string; otpauth_uri: string }
 export interface Organization extends OrganizationSummary { created_at: string; member_count: number }
 export type ConsentPurpose = "processing" | "recruiter_visibility" | "model_assistance" | "marketing" | "notifications";
 export interface ConsentState { purpose: ConsentPurpose; granted: boolean; policy_version: string | null; granted_at: string | null }
@@ -37,7 +36,7 @@ export interface NotificationItem {
   counts: NotificationCounts | null;
 }
 export interface Notifications { enabled: boolean; unread: number; items: NotificationItem[] }
-export interface RegisterInput { email: string; password: string; role: "candidate" | "recruiter"; locale: Locale; accept_terms: true; marketing: boolean }
+export interface OnboardingInput { role: "candidate" | "recruiter"; locale: Locale; accept_terms: true; marketing: boolean }
 
 export class AuthApiError extends Error {
   constructor(
@@ -51,10 +50,13 @@ export class AuthApiError extends Error {
   }
 }
 
-let csrfToken: string | null = null;
+/** Returns the current Clerk session token (`fresh`: bypass Clerk's cache), or null when signed out. */
+export type TokenProvider = (fresh: boolean) => Promise<string | null>;
+let tokenProvider: TokenProvider | null = null;
 
-export function resetCsrf() {
-  csrfToken = null;
+/** Set by the Clerk root while it is mounted; null elsewhere (the demo never calls /api/v2). */
+export function setTokenProvider(provider: TokenProvider | null) {
+  tokenProvider = provider;
 }
 
 async function parse(response: Response): Promise<unknown> {
@@ -68,25 +70,18 @@ async function parse(response: Response): Promise<unknown> {
   }
 }
 
-async function send(method: string, path: string, body?: unknown): Promise<Response> {
+async function send(method: string, path: string, body?: unknown, fresh = false): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json" };
   const form = body instanceof FormData;
   // Multipart bodies let the browser set the boundary.
   if (body !== undefined && !form) headers["Content-Type"] = "application/json";
-  if (method !== "GET") headers["X-CSRF-Token"] = csrfToken ?? (await fetchCsrf());
+  const token = tokenProvider ? await tokenProvider(fresh).catch(() => null) : null;
+  if (token) headers.Authorization = `Bearer ${token}`;
   try {
-    return await fetch(`${API_BASE_URL}${path}`, { method, headers, credentials: "same-origin", body: body === undefined ? undefined : form ? body : JSON.stringify(body) });
+    return await fetch(`${API_BASE_URL}${path}`, { method, headers, credentials: "omit", body: body === undefined ? undefined : form ? body : JSON.stringify(body) });
   } catch {
     throw new AuthApiError(0, "network", "Network error");
   }
-}
-
-async function fetchCsrf(): Promise<string> {
-  const response = await send("GET", "/api/v2/auth/csrf");
-  const data = (await parse(response)) as { csrf_token?: string } | null;
-  if (!response.ok || !data?.csrf_token) throw toError(response, data);
-  csrfToken = data.csrf_token;
-  return csrfToken;
 }
 
 function toError(response: Response, data: unknown): AuthApiError {
@@ -97,55 +92,41 @@ function toError(response: Response, data: unknown): AuthApiError {
   return new AuthApiError(response.status, code, message, Number.isFinite(retry) && retry > 0 ? retry : undefined);
 }
 
-export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let response = await send(method, path, body);
+export async function call<T>(method: string, path: string, body?: unknown, fresh = false): Promise<T> {
+  let response = await send(method, path, body, fresh);
   let data = await parse(response);
-  if (response.status === 403 && method !== "GET" && toError(response, data).code === "csrf_failed") {
-    // The token is bound to the session: refresh it once (e.g. after another tab signed in).
-    resetCsrf();
-    response = await send(method, path, body);
+  if (response.status === 401 && tokenProvider && !fresh) {
+    // A session token lives one minute: ask Clerk for a new one once (e.g. after a long pause).
+    response = await send(method, path, body, true);
     data = await parse(response);
   }
   if (!response.ok) throw toError(response, data);
   return data as T;
 }
 
+/** Downloads a file of the account API (an original CV, a PDF report) with the session token. */
+export async function downloadFile(path: string, fallbackName: string): Promise<void> {
+  let response = await send("GET", path);
+  if (response.status === 401 && tokenProvider) response = await send("GET", path, undefined, true);
+  if (!response.ok) throw toError(response, await parse(response));
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const name = /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const authApi = {
-  me: () => call<Account>("GET", "/api/v2/auth/me"),
-  register: (input: RegisterInput) => call<{ status: string; message: string }>("POST", "/api/v2/auth/register", input),
-  verifyEmail: (token: string) => call<{ status: string }>("POST", "/api/v2/auth/verify-email", { token }),
-  resendVerification: (email: string) => call("POST", "/api/v2/auth/verify-email/resend", { email }),
-  async login(email: string, password: string): Promise<Account> {
-    const data = await call<{ account: Account; csrf_token: string }>("POST", "/api/v2/auth/login", { email, password });
-    csrfToken = data.csrf_token;
-    return data.account;
-  },
-  async logout() {
-    try {
-      await call("POST", "/api/v2/auth/logout");
-    } finally {
-      resetCsrf();
-    }
-  },
-  mfaSetup: () => call<MfaSetup>("POST", "/api/v2/auth/mfa/setup"),
-  /** Turns the second factor on; the session is rotated, so the CSRF token changes too. */
-  async mfaEnable(code: string): Promise<{ account: Account; recoveryCodes: string[] }> {
-    const data = await call<{ account: Account; csrf_token: string; recovery_codes: string[] }>("POST", "/api/v2/auth/mfa/enable", { code });
-    csrfToken = data.csrf_token;
-    return { account: data.account, recoveryCodes: data.recovery_codes };
-  },
-  async mfaVerify(code: string): Promise<Account> {
-    const data = await call<{ account: Account; csrf_token: string }>("POST", "/api/v2/auth/mfa/verify", { code });
-    csrfToken = data.csrf_token;
-    return data.account;
-  },
-  forgotPassword: (email: string) => call("POST", "/api/v2/auth/password/forgot", { email }),
-  resetPassword: (token: string, password: string) => call("POST", "/api/v2/auth/password/reset", { token, password }),
+  me: (fresh = false) => call<Account>("GET", "/api/v2/me/account", undefined, fresh),
+  onboard: (input: OnboardingInput) => call<Account>("POST", "/api/v2/onboarding", input),
   updateLocale: (locale: Locale) => call<Account>("PATCH", "/api/v2/me", { locale }),
-  async deleteAccount(password: string) {
-    await call("DELETE", "/api/v2/me", { password });
-    resetCsrf();
-  },
+  /** Needs a first factor verified in the last 10 minutes: a fresh token carries the latest one. */
+  deleteAccount: () => call<null>("DELETE", "/api/v2/me", undefined, true),
   consents: () => call<Consents>("GET", "/api/v2/me/consents"),
   setConsent: (purpose: ConsentPurpose, granted: boolean) => call<Consents>("PUT", `/api/v2/me/consents/${purpose}`, { granted }),
   organizations: () => call<Organization[]>("GET", "/api/v2/orgs"),

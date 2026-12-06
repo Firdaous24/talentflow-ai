@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { intlLocale } from "../i18n";
 import { useDocumentTitle } from "./shared";
 
-const POLICY_DATE = "2026-11-27";
+// The privacy policy version consents are given for (PRIVACY_POLICY_VERSION in the backend).
+const POLICY_DATE = "2026-12-06";
 
 export function Legal() {
   const { t, i18n } = useTranslation();

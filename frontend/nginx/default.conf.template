@@ -1,0 +1,47 @@
+# Filled at container start by the nginx image (envsubst on /etc/nginx/templates): only the
+# variables exported by /docker-entrypoint.d/10-clerk.envsh are replaced; nginx variables
+# such as $uri stay as they are. Identity is handled by Clerk (docs/adr/0001-clerk-identity.md).
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+    client_max_body_size 6m;
+    server_tokens off;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+    add_header Cache-Control "no-store" always;
+    location /api/ {
+        proxy_pass http://backend:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 120s;
+    }
+    # The publishable key is public by design (it is sent to every browser); it is read from the
+    # environment at start, never baked into the image or committed.
+    location = /runtime-config.json {
+        default_type application/json;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Cache-Control "no-store" always;
+        add_header Cross-Origin-Resource-Policy same-origin always;
+        return 200 '{"clerkPublishableKey":"${CLERK_PUBLISHABLE_KEY}"}';
+    }
+    location / {
+        # Same headers as the server block (an add_header here replaces inherited ones), plus page hardening.
+        # Scripts stay first-party: clerk-js and its UI are bundled, never loaded from a CDN. Clerk's
+        # documented additions only: its Frontend API (connect), bot and fraud protection
+        # (Cloudflare challenges, Clerk Protect), avatars and workers. style-src allows inline
+        # styles because Clerk's components inject runtime CSS (an accepted risk, ADR 0001);
+        # scripts never allow inline code.
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy same-origin always;
+        add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com; font-src 'self' data:; connect-src 'self' ${CLERK_CONNECT_SRC} https://*.protect.clerk.com:*; frame-src https://challenges.cloudflare.com https://*.protect.clerk.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Frame-Options DENY always;
+        add_header Cross-Origin-Opener-Policy same-origin always;
+        add_header Cross-Origin-Resource-Policy same-origin always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

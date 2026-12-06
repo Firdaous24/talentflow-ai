@@ -1,17 +1,17 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Navigate, NavLink, Route, Routes } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Building2, LogOut, ShieldCheck, Trash2, UsersRound } from "lucide-react";
-import { AuthApiError, authApi } from "../auth/api";
+import { Building2, KeyRound, LogOut, ShieldCheck, Trash2, UsersRound } from "lucide-react";
+import { authApi } from "../auth/api";
 import type { Account, CandidateOverview, Consents, Locale, Organization } from "../auth/api";
-import { useAuth } from "../auth/AuthContext";
+import { peekExitNotice, ReverificationCancelled, useAuth } from "../auth/AuthContext";
 import { Skeleton } from "../components/ui";
 import { intlLocale, setLanguage } from "../i18n";
 import { CandidateHome, CandidateNav, DataPanel } from "./candidate/Home";
+import { pendingClaimPath } from "./claimIntent";
 import { NotificationBell } from "./NotificationBell";
-import { Field, Notice, PasswordField, useDocumentTitle, useErrorText } from "./shared";
-import { SecondFactor } from "./SecondFactor";
+import { Field, Notice, useDocumentTitle, useErrorText } from "./shared";
 import "./candidate/candidate.css";
 
 type Failure = { text: string; tone: "warning" | "error" } | null;
@@ -29,6 +29,9 @@ const RecommendationsPage = lazy(() => import("./candidate/Recommendations").the
 const RecommendationPage = lazy(() => import("./candidate/Recommendations").then((module) => ({ default: module.RecommendationPage })));
 const DiscoverPage = lazy(() => import("./recruiter/Discover").then((module) => ({ default: module.DiscoverPage })));
 const NotificationsPage = lazy(() => import("./Notifications").then((module) => ({ default: module.NotificationsPage })));
+// Clerk's own components (security settings, second-factor prompt) load with Clerk, on demand.
+const SecurityPanel = lazy(() => import("./ClerkPages").then((module) => ({ default: module.SecurityPanel })));
+const SecondFactorPrompt = lazy(() => import("./ClerkPages").then((module) => ({ default: module.SecondFactorPrompt })));
 
 function RecruiterNav() {
   const { t } = useTranslation();
@@ -231,20 +234,19 @@ function DeletePanel() {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const { deleteAccount } = useAuth();
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure>(null);
+  const [failure, setFailure] = useState<{ text: string; tone: "info" | "warning" | "error" } | null>(null);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy || !password) return;
+  async function submit() {
+    if (busy) return;
     setBusy(true);
     setFailure(null);
     try {
-      await deleteAccount(password);
+      // Clerk asks the person to confirm who they are when the last check is older than 10 minutes.
+      await deleteAccount();
     } catch (error) {
       setBusy(false);
-      setFailure(error instanceof AuthApiError && error.code === "reauthentication_failed" ? { text: t("account.deleteWrong"), tone: "warning" } : errorText(error));
+      setFailure(error instanceof ReverificationCancelled ? { text: t("account.deleteCancelled"), tone: "info" } : errorText(error));
     }
   }
 
@@ -252,11 +254,9 @@ function DeletePanel() {
     <section className="card account-card danger-zone" aria-labelledby="delete-heading">
       <h2 id="delete-heading"><Trash2 size={19} aria-hidden="true" />{t("account.deleteTitle")}</h2>
       <p>{t("account.deleteBody")}</p>
-      <form className="auth-form" onSubmit={(event) => void submit(event)} noValidate>
-        <PasswordField label={t("account.deletePassword")} value={password} onChange={setPassword} autoComplete="current-password" />
-        {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}
-        <button type="submit" className="button secondary" disabled={busy || !password}>{t("account.deleteConfirm")}</button>
-      </form>
+      <p className="subtle">{t("account.deleteHint")}</p>
+      {failure && <Notice tone={failure.tone}>{failure.text}</Notice>}
+      <button type="button" className="button secondary" disabled={busy} onClick={() => void submit()}>{t("account.deleteConfirm")}</button>
     </section>
   );
 }
@@ -264,7 +264,7 @@ function DeletePanel() {
 export function AccountSpace() {
   const { t } = useTranslation();
   const errorText = useErrorText();
-  const { state, logout, setAccount } = useAuth();
+  const { state, logout, setAccount, refresh } = useAuth();
   const [consents, setConsents] = useState<Consents | null>(null);
   const [failure, setFailure] = useState<Failure>(null);
   useDocumentTitle(t("account.title"));
@@ -281,12 +281,14 @@ export function AccountSpace() {
   }, [authenticated]);
 
   if (state.status === "loading") return <div className="auth-page wide skeleton-stack" aria-busy="true"><Skeleton width="40%" height={34} /><Skeleton width="70%" /><Skeleton width="55%" /></div>;
-  if (state.status === "anonymous") {
-    if (state.reason === "deleted") return <Navigate to="/welcome" replace state={{ deleted: true }} />;
-    return <Navigate to="/login" replace state={state.reason === "signed_out" ? { signedOut: true } : undefined} />;
-  }
+  // After signing out or deleting the account, the home page says so; otherwise, sign in.
+  if (state.status === "anonymous") return <Navigate to={peekExitNotice() ? "/welcome" : "/login"} replace />;
+  if (state.status === "onboarding") return <Navigate to="/onboarding" replace />;
   if (state.status === "unavailable") return <div className="auth-page"><Notice tone={errorText(state.error).tone}>{errorText(state.error).text}</Notice></div>;
   const { account } = state;
+  // A claim link opened before signing in (kept in memory only) comes back first.
+  const claim = pendingClaimPath();
+  if (claim) return <Navigate to={claim} replace />;
 
   async function signOut() {
     await logout().catch(() => undefined);
@@ -305,7 +307,9 @@ export function AccountSpace() {
             <button type="button" className="button secondary" onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{t("account.logout")}</button>
           </div>
         </div>
-        <SecondFactor account={account} onVerified={setAccount} />
+        <Suspense fallback={<div className="card account-card skeleton-stack" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton width="75%" /></div>}>
+          <SecondFactorPrompt />
+        </Suspense>
       </div>
     );
   }
@@ -320,6 +324,7 @@ export function AccountSpace() {
         </div>
         <div className="account-actions">
           <NotificationBell />
+          <Link to="/account/security" className="button ghost"><KeyRound size={16} aria-hidden="true" />{t("account.securityLink")}</Link>
           <button type="button" className="button secondary" onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{t("account.logout")}</button>
         </div>
       </div>
@@ -333,7 +338,7 @@ export function AccountSpace() {
           element={
             <div className="account-grid">
               {account.role === "candidate" && <CandidatePanel consents={consents} onConsents={setConsents} />}
-              {account.role === "recruiter" && <RecruiterPanel onCreated={() => void authApi.me().then(setAccount).catch(() => undefined)} />}
+              {account.role === "recruiter" && <RecruiterPanel onCreated={() => void refresh()} />}
               <ConsentsPanel consents={consents} onConsents={setConsents} />
               <PreferencesPanel account={account} onAccount={setAccount} />
               <DataPanel />
@@ -360,6 +365,7 @@ export function AccountSpace() {
           </>
         )}
         <Route path="notifications" element={<NotificationsPage role={account.role} onConsents={setConsents} />} />
+        <Route path="security/*" element={<SecurityPanel />} />
         <Route path="*" element={<Navigate to="/account" replace />} />
       </Routes>
       </Suspense>

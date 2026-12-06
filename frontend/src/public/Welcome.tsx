@@ -1,17 +1,21 @@
-import { Link, useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, BriefcaseBusiness, FlaskConical, UserRound } from "lucide-react";
+import { clearExitNotice, peekExitNotice } from "../auth/AuthContext";
 import { Notice, useDocumentTitle } from "./shared";
 
 export function Welcome() {
   const { t } = useTranslation();
-  const location = useLocation();
+  // After signing out or deleting the account, said once (held in memory, never stored).
+  const [exit] = useState(peekExitNotice);
+  useEffect(() => clearExitNotice(), []);
   useDocumentTitle(t("welcome.title"));
   const principles = t("welcome.principles", { returnObjects: true }) as { title: string; body: string }[];
-  const deleted = (location.state as { deleted?: boolean } | null)?.deleted;
   return (
     <div className="welcome">
-      {deleted && <Notice tone="success">{t("welcome.deleted")}</Notice>}
+      {exit === "deleted" && <Notice tone="success">{t("welcome.deleted")}</Notice>}
+      {exit === "signed_out" && <Notice tone="info">{t("login.signedOut")}</Notice>}
       <section className="welcome-hero" aria-labelledby="welcome-heading">
         <span className="eyebrow">{t("welcome.eyebrow")}</span>
         <h1 id="welcome-heading">{t("welcome.heading")}</h1>

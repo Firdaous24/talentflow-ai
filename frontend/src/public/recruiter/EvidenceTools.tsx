@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, CircleDashed, CircleHelp, Download, FileText, Network, X } from "lucide-react";
+import { downloadFile } from "../../auth/api";
 import { Badge, StatusPill } from "../../components/ui";
 import { Notice } from "../shared";
 import { formatDate } from "../candidate/shared";
@@ -60,9 +61,9 @@ export function ReportPanel({ org, matchId }: { org: string; matchId: string }) 
             <li key={report.id}>
               <span>{formatDate(report.created_at, i18n.language)} · {report.locale.toUpperCase()} · {report.include_identity ? t("recruiter.report.named") : t("recruiter.report.anonymous")}</span>
               {report.status === "ready" ? (
-                <a className="button ghost small" href={api.reportUrl(report.id)} download>
+                <button type="button" className="button ghost small" onClick={() => void downloadFile(api.reportUrl(report.id), `talentflow-report-${report.id}.pdf`).catch((error) => setFailure(toFailure(error)))}>
                   <Download size={14} aria-hidden="true" />{t("recruiter.report.download", { pages: report.page_count ?? 1 })}
-                </a>
+                </button>
               ) : report.status === "failed" ? (
                 <Badge tone="neutral">{t(`recruiter.report.failed.${report.error_code === "match_changed" ? "match_changed" : "other"}`)}</Badge>
               ) : (

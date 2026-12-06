@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { resetCsrf } from "../auth/api";
 import { i18n } from "../i18n";
 
 type Handler = (body: Record<string, unknown> | undefined) => [number, unknown?];
@@ -43,8 +42,7 @@ const match = {
 function server(account: typeof recruiter, handlers: Record<string, Handler>): Call[] {
   const calls: Call[] = [];
   const all: Record<string, Handler> = {
-    "GET /api/v2/auth/csrf": () => [200, { csrf_token: "csrf-token" }],
-    "GET /api/v2/auth/me": () => [200, account],
+    "GET /api/v2/me/account": () => [200, account],
     "GET /api/v2/me/consents": () => [200, consents],
     ...handlers,
   };
@@ -63,7 +61,6 @@ function server(account: typeof recruiter, handlers: Record<string, Handler>): C
 const renderAt = (path: string) => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 
 beforeEach(async () => {
-  resetCsrf();
   await i18n.changeLanguage("fr");
 });
 afterEach(() => {
@@ -194,7 +191,7 @@ describe("Applications and claim links", () => {
   it("lets the link holder delete the imported profile without an account", async () => {
     const user = userEvent.setup();
     const calls = server(recruiter, {
-      "GET /api/v2/auth/me": () => [401, { detail: { code: "not_authenticated", message: "Sign in." } }],
+      "GET /api/v2/me/account": () => [401, { detail: { code: "not_authenticated", message: "Sign in." } }],
       "POST /api/v2/claims/inspect": () => [200, { organization: "Hiring Org", job_title: "Backend Developer", expires_at: "2027-02-25T10:00:00Z" }],
       "POST /api/v2/claims/delete": () => [204],
     });

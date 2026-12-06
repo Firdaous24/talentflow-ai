@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { resetCsrf } from "../auth/api";
 import { i18n } from "../i18n";
 
 type Handler = (body: Record<string, unknown> | undefined) => [number, unknown?];
@@ -56,8 +55,7 @@ const gaps = { target_id: "t-1", cv_version: { id: "v-1", number: 1 }, gaps: [
 function server(handlers: Record<string, Handler>): Call[] {
   const calls: Call[] = [];
   const all: Record<string, Handler> = {
-    "GET /api/v2/auth/csrf": () => [200, { csrf_token: "csrf-token" }],
-    "GET /api/v2/auth/me": () => [200, account],
+    "GET /api/v2/me/account": () => [200, account],
     "GET /api/v2/me/consents": () => [200, consents],
     ...handlers,
   };
@@ -76,7 +74,6 @@ function server(handlers: Record<string, Handler>): Call[] {
 const renderAt = (path: string) => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 
 beforeEach(async () => {
-  resetCsrf();
   await i18n.changeLanguage("fr");
 });
 afterEach(() => {

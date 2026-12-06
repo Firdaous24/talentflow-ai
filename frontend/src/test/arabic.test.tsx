@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { resetCsrf } from "../auth/api";
 import { i18n, intlLocale } from "../i18n";
 import { ar } from "../i18n/ar";
 import { en } from "../i18n/en";
 import { fr } from "../i18n/fr";
 import { formatDate } from "../public/candidate/shared";
+import { fakeClerk } from "./clerkMock";
 
 /** Arabic interface (phase 11): complete translation, right to left, Western digits. */
 const PLURAL = /_(zero|one|two|few|many|other)$/;
@@ -26,14 +26,12 @@ function leaves(tree: unknown, prefix = ""): Map<string, string> {
 function server() {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const path = new URL(url, "http://localhost").pathname;
-    if (path === "/api/v2/auth/csrf") return new Response(JSON.stringify({ csrf_token: "csrf" }), { status: 200, headers: { "Content-Type": "application/json" } });
     if (path === "/api/v1/health") return new Response(JSON.stringify({ status: "ok", service: "talentflow-ai", version: "1.0.0-rc.2" }), { status: 200, headers: { "Content-Type": "application/json" } });
     return new Response(JSON.stringify({ detail: { code: "not_authenticated", message: "Sign in." } }), { status: 401, headers: { "Content-Type": "application/json" } });
   }));
 }
 
 beforeEach(async () => {
-  resetCsrf();
   await i18n.changeLanguage("fr");
 });
 afterEach(async () => {
@@ -56,7 +54,7 @@ describe("Arabic dictionary", () => {
       expect(placeholders(arabic.get(key) ?? ""), key).toEqual(placeholders(text));
       expect((arabic.get(key) ?? "").trim() === "", key).toBe(text.trim() === "");
     }
-    expect(ar.register.terms).toMatch(/<terms>.+<\/terms>.*<privacy>.+<\/privacy>/);
+    expect(ar.onboarding.terms).toMatch(/<terms>.+<\/terms>.*<privacy>.+<\/privacy>/);
     for (const [key] of arabic) if (!PLURAL.test(key)) expect(french.has(key), key).toBe(true);
   });
 
@@ -91,6 +89,7 @@ describe("Arabic dictionary", () => {
 describe("Right to left", () => {
   it("turns public pages right to left in Arabic, and keeps the demo English and left to right", async () => {
     server();
+    fakeClerk.signOut();
     const user = userEvent.setup();
     const { unmount } = render(<MemoryRouter initialEntries={["/welcome"]}><App /></MemoryRouter>);
     await user.click(await screen.findByRole("button", { name: "العربية" }));

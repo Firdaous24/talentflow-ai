@@ -5,6 +5,7 @@ import { KeyRound } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { Skeleton } from "../components/ui";
 import { formatDate } from "./candidate/shared";
+import { forgetClaim, rememberClaim } from "./claimIntent";
 import { applicationsApi } from "./recruiter/api";
 import { Notice, useDocumentTitle, useErrorText } from "./shared";
 
@@ -27,6 +28,7 @@ export function Claim() {
 
   useEffect(() => {
     if (!token) return;
+    forgetClaim();
     applicationsApi.inspectClaim(token).then(setInfo).catch(() => setOutcome("invalid"));
   }, [token]);
 
@@ -74,7 +76,7 @@ export function Claim() {
               <p className="subtle">{t("claim.recruiterAccount")}</p>
             ) : (
               <p className="subtle">
-                {t("claim.signIn")} <Link to="/login">{t("claim.login")}</Link> · <Link to="/register/candidate">{t("claim.register")}</Link>
+                {t("claim.signIn")} <Link to="/login" onClick={() => rememberClaim(token)}>{t("claim.login")}</Link> · <Link to="/register" onClick={() => rememberClaim(token)}>{t("claim.register")}</Link>
               </p>
             )}
           </>
