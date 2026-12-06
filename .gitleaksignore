@@ -6,3 +6,9 @@ aa0944f564120e190b6014051c04a08281931dda:backend/tests/conftest.py:generic-api-k
 
 # Public RFC 6238 test vector seed (base32 of the ASCII digits 1 to 0, twice), now computed in the test.
 ab06c6641af875f8770ac0cf22bd44f1e3f2ca6c:backend/tests/test_v2_mfa.py:generic-api-key:16
+
+# ADR 0001 (Clerk). The publishable key of a fictional instance ("fictional-instance.clerk.accounts.dev"),
+# used by the vitest stand-in for Clerk; publishable keys are public by design, and this one names no instance.
+2106cbce23e483309f3d3060adeb5527ddfd4e62:frontend/src/test/setup.ts:generic-api-key:12
+# Svix's published example signing secret ("Verifying payloads manually"), the test vector of verify_webhook.
+adca1d28b4173029b335337c705bf8f726bd8590:backend/tests/test_clerk.py:generic-api-key:159
