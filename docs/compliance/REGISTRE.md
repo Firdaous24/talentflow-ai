@@ -6,11 +6,11 @@
 
 **Exploitant (responsable du traitement)** : à compléter (raison sociale, adresse, représentant, contact).
 **Correspondant protection des données** : à compléter, ou « non désigné » (J-8).
-**Hébergement** : local, Docker Compose. Aucun transfert hors du Maroc en v1 (J-9).
+**Hébergement** : local, Docker Compose. Seul transfert hors du Maroc : l'identité chez Clerk, aux États-Unis (J-37).
 
 | # | Traitement | Finalité | Personnes | Données | Base légale (à valider) | Destinataires | Durée | Code |
 |---|---|---|---|---|---|---|---|---|
-| T1 | Comptes et authentification | Ouvrir et sécuriser un compte | Candidat·es, recruteurs | E-mail, mot de passe haché (argon2id), rôle, langue, sessions, second facteur des recruteurs (secret scellé, codes de récupération hachés) | Contrat ou consentement `processing` (J-2) | Personne d'autre | Compte candidat : 12 mois d'inactivité (préavis 30 jours) ; compte recruteur : à définir (J-17) ; sessions : 7 jours | `api/v2/auth.py`, `api/v2/mfa.py` |
+| T1 | Comptes et authentification | Ouvrir et sécuriser un compte | Candidat·es, recruteurs | Chez nous : e-mail vérifié, identifiant Clerk, rôle, langue. Chez Clerk : mot de passe, sessions, second facteur, profil du fournisseur de connexion choisi | Contrat ou consentement `processing` (J-2) | Clerk, Inc. (sous-traitant, États-Unis, J-37) | Compte candidat : 12 mois d'inactivité (préavis 30 jours) ; compte recruteur : à définir (J-17) ; chez Clerk : supprimé avec le compte | `api/v2/identity.py`, `auth/clerk.py` |
 | T2 | Consentements | Prouver les accords et leur retrait | Candidat·es, recruteurs | Finalité, version de politique, dates d'accord et de retrait | Obligation de preuve | Personne d'autre | Durée du compte | `api/v2/account.py` |
 | T3 | CV des candidat·es inscrit·es | Profil structuré, couverture des offres suivies | Candidat·es | CV chiffré (texte extrait, profil analysé, profil revu ; PDF original désactivé par défaut) | Consentement `processing` (J-2) ; données sensibles possibles (J-4) | Organisations, seulement si `recruiter_visibility` est actif : qualifications seules, anonymes par défaut | Durée du compte ; suppression complète à la demande | `storage/cv.py` |
 | T4 | CV importés par un recruteur | Classer les candidatures reçues hors plateforme | Candidat·es sans compte | CV chiffré, attestation d'information (horodatée, journalisée) | À déterminer (J-3) | L'organisation importatrice | 90 jours après l'import, sauf revendication | `storage/matching.py` |
@@ -27,10 +27,10 @@
 ## Mesures de sécurité communes
 
 Elles sont détaillées dans [security_compliance_phase11.md](../security_compliance_phase11.md) :
-- chiffrement AES-256-GCM par enveloppe des CV et des secrets de second facteur ;
+- chiffrement AES-256-GCM par enveloppe des CV ;
 - RLS PostgreSQL ;
 - second facteur obligatoire pour les recruteurs ;
-- CSRF, CSP stricte et limites de débit ;
+- jetons de session vérifiés localement, CSP stricte et limites de débit ;
 - journal en ajout seul ;
 - sauvegardes chiffrées avec restauration testée ;
 - analyse des dépendances et des secrets en CI.

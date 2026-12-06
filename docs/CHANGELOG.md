@@ -3,6 +3,22 @@
 Detailed delivery history and the validation recorded at each milestone. The [README](../README.md) describes the current state.
 Milestone tags: `v0.5.0` (phases 1–5), `v0.6.0` (tooling, CI and hardening), `v0.7.0` (UI redesign), `v0.8.0` (accounts and roles), `v0.9.0` (candidate space), `v0.10.0` (recruiter space) `v0.11.0` (pipeline, comparison and reports), `v0.12.0` (discovery, recommendations and notifications), `v1.0.0-rc.1` (compliance, hardening and Arabic; release notes in [RELEASE_NOTES_1.0.0-rc.1.md](RELEASE_NOTES_1.0.0-rc.1.md)) and `v1.0.0-rc.2` (two fixes found in manual testing; release notes in [RELEASE_NOTES_1.0.0-rc.2.md](RELEASE_NOTES_1.0.0-rc.2.md)).
 
+## Unreleased — identity with Clerk (ADR 0001)
+
+Accounts keep their roles, organisations, consents, anonymity, retention and complete deletion here; identity moves to Clerk. Decision record: [adr/0001-clerk-identity.md](adr/0001-clerk-identity.md), accepted with the owner's decisions. No new tag.
+
+- **Sign-up and sign-in** happen in Clerk's components embedded in our pages (`/register`, `/login`), styled with our design tokens, in French, English and Arabic (right to left). Clerk's French and Arabic packs are completed by ours for every string of the flows we use; addresses and codes stay left to right in Arabic.
+- **Onboarding** (`POST /api/v2/onboarding`, page `/onboarding`): role, terms (a versioned consent), optional consents; the verified address is read from Clerk. Nothing is stored for someone who never finishes it.
+- **Session tokens** on every `/api/v2` request (`Authorization: Bearer`), checked locally: RS256 against the instance's JWKS (cached, refreshed on rotation), `iss`, `azp`, `exp`, `nbf`, `sub`, `sid`, and no "pending" session. No cookie is a credential, so the CSRF middleware, its cookies and its route are gone.
+- **Recruiters' second factor**: an authenticator app enrolled in Clerk's embedded security settings **and** verified in the session; Clerk's e-mail code for a new browser does not count. `REQUIRE_RECRUITER_MFA` (on by default) can lift the rule on a production instance without Clerk's paid MFA: a documented limit.
+- **Deletion here and in Clerk**: local erasure first, then the Clerk user (an outbox retries when Clerk is unreachable). Account deletion asks Clerk to confirm the person's identity when the last check is older than 10 minutes.
+- **Clerk's user events**: a signed webhook (`POST /api/v2/webhooks/clerk`, Svix signature, each delivery once) and, locally, a daily reconciliation by the worker, with a guard against a mass erasure caused by a wrong key.
+- **Migration `0008`** (reversible): `users.clerk_user_id`; passwords, sessions, e-mail tokens and TOTP recovery codes dropped; `webhook_events` and `clerk_deletions` under row-level security (system scope only). No account is deleted or linked by address; `python -m app.ops purge_unlinked_accounts` (dry run by default) erases accounts made before Clerk on request.
+- **Removed**: argon2-cffi, the password, verification, reset and second-factor routes and pages, their e-mail templates and rate limits. PyJWT added.
+- **CSP** opened to Clerk only: its Frontend API (from the publishable key, at container start), bot protection, images; `style-src 'unsafe-inline'` is an accepted risk. clerk-js and its UI are bundled, never loaded from a CDN. Downloads (original CV, PDF report) are fetched with the session token.
+- **Legal**: Clerk named as a processor in the United States in the privacy policy (fr, en, ar); new points J-37 to J-41 in [LEGAL_REVIEW.md](LEGAL_REVIEW.md).
+- **Tests**: tokens valid, expired, not yet valid, wrongly signed, wrong algorithm, issuer or origin, pending; JWKS cache and rotation; Svix signatures (Svix's published example); onboarding, roles, second-factor rule, reverification, deletion and outbox, webhook (signed, unsigned, stale, replayed), reconciliation and its guard; the authorization matrix and RLS isolation unchanged. Vitest with a stand-in for Clerk. E2E on a development instance in test mode (`+clerk_test@example.com`, code 424242, testing tokens). New CI job `clerk-contract` (a real session token checked by our verifier; development instance secrets, never on forks).
+
 ## Common real-world CV formats — v1.0.0-rc.2 (fix, tagged as a pre-release)
 
 Found in a manual test with a real CV, which was neither read nor copied. A fictional CV generated at test time now reproduces its formats. Details: [multilingual_cv_parsing.md](multilingual_cv_parsing.md#common-real-world-formats).

@@ -16,12 +16,13 @@ Une sauvegarde est la sortie `pg_dump --format=custom` de la base, chiffrée **e
 | Nonce de chaque bloc | Contient le compteur du bloc et un drapeau « dernier bloc ». |
 | Altérations refusées | Une sauvegarde modifiée, réordonnée, tronquée ou prolongée est refusée au déchiffrement (tests dans `backend/tests/test_backup.py`). |
 | CV | Ils restent scellés **à l'intérieur** de la sauvegarde par leurs propres clés de données (enveloppe). Sans `TALENTFLOW_DATA_KEY`, une sauvegarde restaurée ne livre aucun CV lisible. Un compte supprimé a perdu ses clés de données : ses CV sont illisibles même dans les sauvegardes encore conservées (crypto-effacement). |
+| Identité (ADR 0001) | Mots de passe, sessions et second facteur sont chez Clerk, **hors** de nos sauvegardes. La base ne garde que le lien `users.clerk_user_id`, plus `webhook_events` (24 h) et la file `clerk_deletions`. Le rôle `talentflow_app` est inchangé. |
 
 ## Clés
 
 | Clé | Rôle | Où la garder |
 |---|---|---|
-| `TALENTFLOW_DATA_KEY` | Clé maître des CV et des secrets de second facteur | Gestionnaire de secrets de l'exploitant. Jamais à côté des sauvegardes. |
+| `TALENTFLOW_DATA_KEY` | Clé maître des CV, des rapports et des revues scellés | Gestionnaire de secrets de l'exploitant. Jamais à côté des sauvegardes. |
 | `TALENTFLOW_BACKUP_KEY` | Chiffrement des sauvegardes | Un autre emplacement que la clé de données et que les sauvegardes. Jamais dans `.env` ni dans le dépôt. |
 
 Générer une clé de sauvegarde (32 octets aléatoires, base64url) :
@@ -102,7 +103,8 @@ BACKUP_TEST_PG_URL="postgresql://talentflow_test:test-only-local@localhost:5432"
    python -m app.backup decrypt < talentflow-<horodatage>.tfbak | pg_restore --exit-on-error --dbname <base>
    ```
 4. Vérifier : `python -m app.backup verify --database <base>` refuse la base configurée comme active ; sur un nouveau serveur, le lancer avant de pointer l'application sur la base.
-5. Démarrer l'application avec la **même** `TALENTFLOW_DATA_KEY` et la même `TALENTFLOW_SECRET_KEY`. Sans la première, les CV restent illisibles ; avec une autre seconde, les pseudonymes de l'audit et les sessions changent.
+5. Démarrer l'application avec la **même** `TALENTFLOW_DATA_KEY` et la même `TALENTFLOW_SECRET_KEY`. Sans la première, les CV restent illisibles ; avec une autre seconde, les pseudonymes de l'audit changent.
+6. Garder la **même instance Clerk** (`CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`) : les comptes restaurés y sont liés par leur identifiant. Un utilisateur supprimé chez Clerk depuis la date de la sauvegarde est effacé ici à la première réconciliation quotidienne du worker. Avec une clé secrète d'une autre instance, la réconciliation refuse d'effacer la plupart des comptes et le journalise (`identity.reconciliation_refused`) : corriger la clé, rien n'est perdu.
 
 ## Production (à faire au déploiement)
 

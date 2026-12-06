@@ -24,9 +24,9 @@
 ## Catégories de personnes et de données
 
 Le détail par traitement est dans le [registre](REGISTRE.md). En résumé :
-- **Candidat·es** : e-mail, mot de passe haché, langue, consentements, CV (texte et profil, chiffrés), offres suivies, candidatures.
+- **Candidat·es** : e-mail vérifié, identifiant Clerk, langue, consentements, CV (texte et profil, chiffrés), offres suivies, candidatures. Mot de passe, sessions et second facteur : chez Clerk (voir les transferts).
 - **Candidat·es importé·es** : CV chiffré, lien avec l'offre et l'organisation.
-- **Recruteurs** : e-mail, mot de passe haché, langue, second facteur (secret scellé, codes hachés), appartenance à une organisation, actions journalisées.
+- **Recruteurs** : e-mail vérifié, identifiant Clerk, langue, appartenance à une organisation, actions journalisées. Mot de passe, sessions et second facteur : chez Clerk.
 - **Données sensibles** : non demandées, possibles dans un CV, jamais utilisées pour comparer, toujours chiffrées (J-4).
 
 ## Destinataires
@@ -51,15 +51,17 @@ Elles sont fixées au §5.4 de [V1_DESIGN.md](../V1_DESIGN.md) et appliquées au
 
 ## Transferts à l'étranger
 
-Aucun en v1 : hébergement local, Mailpit local. À réexaminer avant tout hébergement ou fournisseur hors du Maroc (J-9).
+**Identité (ADR 0001)** : Clerk, Inc., sous-traitant établi aux États-Unis (hébergement Google Cloud et Cloudflare, sans choix de région), traite l'adresse e-mail, le nom saisi, le profil du fournisseur de connexion choisi (Google, GitHub ou LinkedIn), les secrets du second facteur et des métadonnées de session (adresse IP, appareil). Aucun CV, aucune offre, aucun rôle, aucun consentement ni résultat ne lui est transmis. Régime du transfert à trancher (J-37).
+
+Pour le reste : hébergement local, Mailpit local. À réexaminer avant tout hébergement ou fournisseur hors du Maroc (J-9).
 
 ## Mesures de sécurité
 
 Elles sont détaillées dans [security_compliance_phase11.md](../security_compliance_phase11.md) :
 - **Chiffrement** : CV et secrets chiffrés en AES-256-GCM, une clé par version, enveloppée par une clé maître hors base.
 - **Isolation** : sécurité au niveau des lignes de PostgreSQL entre organisations et candidat·es.
-- **Accès** : second facteur TOTP obligatoire pour les recruteurs ; mots de passe argon2id ; limites de débit.
-- **Sessions** : cookie `HttpOnly`, CSRF sur chaque requête non sûre, CSP stricte sans script en ligne.
+- **Accès** : identité chez Clerk ; second facteur obligatoire pour les recruteurs (application d'authentification enrôlée et vérifiée dans la session) ; limites de débit.
+- **Sessions** : jeton de session Clerk d'une minute, vérifié localement à chaque requête ; aucun cookie comme preuve d'identité ; CSP stricte sans script en ligne.
 - **Journal d'audit** : ajout seul, acteur pseudonymisé.
 - **Sauvegardes** : chiffrées avec une clé distincte ; restauration testée.
 - **CI** : analyse des dépendances (`pip-audit`, `npm audit`) et des secrets (`gitleaks`) à chaque modification.
