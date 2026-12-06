@@ -157,7 +157,8 @@ jobs:
             backend/requirements.txt
             backend/requirements.lock
       - name: Install dependencies (constrained by the Linux lock)
-        run: python -m pip install --only-binary=:all: -r requirements.txt -c requirements.lock
+        run: |
+          python -m pip install --only-binary=:all: -r requirements.txt -c requirements.lock
       - name: Create a test user, verify a real session token, delete the user
         env:
           CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_TEST_PUBLISHABLE_KEY }}
