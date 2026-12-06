@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { chromium } from "playwright";
-import { completeSecondFactor } from "./mfa.mjs";
+import { accountFor, allowTesting, base, deleteThroughSpace, deleteUser, testEmail } from "./clerk.mjs";
+import { clerkHost } from "./platform.mjs";
 
 // Phase 9 against the real stack (nginx -> FastAPI -> PostgreSQL, worker, Mailpit):
 // Kanban moves by drag and drop AND by keyboard only, recorded history, no e-mail
@@ -9,11 +10,8 @@ import { completeSecondFactor } from "./mfa.mjs";
 // profiles without a winner, guided LangGraph review with an explicit
 // acknowledgment, and the PDF evidence report downloaded and inspected (text read
 // back through the fonts' ToUnicode maps). Fictional data only (example.com).
-const base = process.env.APP_URL ?? "http://host.docker.internal:5173";
-const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const password = "a long fictional passphrase for e2e";
-const email = `pipeline-${run}@example.com`;
+const email = testEmail("pipeline-recruiter");
 const JOB = "Backend Developer\nRequired qualifications:\n- Python\n- Docker\n- Fluent English\nPreferred qualifications:\n- Kubernetes\n- FastAPI\nTechnical environment: PostgreSQL, Redis\n";
 const SKILLS = [["Python", "Docker", "FastAPI"], ["Python"], ["Docker", "Kubernetes"], ["Python", "FastAPI"]];
 const IDENTITY = /Pipeline Person|@example\.com|\+212|Fictional College|\b2019\b|\b2022\b/;
@@ -115,6 +113,7 @@ const pageErrors = [];
 const externalRequests = [];
 const cspViolations = [];
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+await allowTesting(context);
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
 page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -122,20 +121,11 @@ page.on("console", (message) => {
   if (/Content Security Policy/i.test(message.text())) cspViolations.push(message.text());
 });
 page.on("request", (request) => {
-  if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(base).origin) externalRequests.push(request.url());
+  const url = new URL(request.url());
+  if (/^https?:$/.test(url.protocol) && url.origin !== new URL(base).origin && !clerkHost(url.hostname)) externalRequests.push(url.origin);
 });
 
-async function verificationToken(address) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const { messages = [] } = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`)).json();
-    for (const summary of messages) {
-      const match = (await (await fetch(`${mailpit}/api/v1/message/${summary.ID}`)).json()).Text?.match(/\/verify-email\?token=([A-Za-z0-9_-]+)/);
-      if (match) return match[1];
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`No verification e-mail for ${address}`);
-}
+const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
 const mailCount = async () => (await (await fetch(`${mailpit}/api/v1/messages?limit=1`)).json()).total;
 const text = async (locator) => (await locator.textContent()).replace(/\s+/g, " ").trim();
 const column = (name) => page.getByRole("region", { name, exact: true });
@@ -143,20 +133,7 @@ const cardIn = (name, alias) => column(name).getByRole("listitem", { name: `Cand
 
 try {
   // Recruiter, organization, offer with confirmed criteria.
-  await page.goto(`${base}/register/recruiter`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("checkbox", { name: /^J'accepte/ }).check();
-  await page.getByRole("button", { name: "Créer mon compte", exact: true }).click();
-  await page.getByRole("heading", { name: "Vérifiez votre boîte de réception", exact: true }).waitFor();
-  await page.goto(`${base}/verify-email?token=${await verificationToken(email)}`);
-  await page.getByRole("button", { name: "Confirmer mon adresse", exact: true }).click();
-  await page.getByText("Adresse confirmée. Vous pouvez vous connecter.", { exact: true }).waitFor();
-  await page.goto(`${base}/login`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await completeSecondFactor(page, email);
+  await accountFor(page, email, "recruiter");
   await page.getByLabel("Nom de l'organisation", { exact: true }).fill(`Fictional Pipeline Co ${run}`);
   await page.getByRole("button", { name: "Créer l'organisation", exact: true }).click();
   await page.getByRole("list", { name: "Organisation" }).getByText(`Fictional Pipeline Co ${run}`, { exact: true }).waitFor();
@@ -247,7 +224,7 @@ try {
   await cardIn("Décision", 2).getByRole("button", { name: "Historique de Candidat·e A-2", exact: true }).click();
   const history = cardIn("Décision", 2).getByRole("list", { name: "Historique des déplacements" });
   await history.waitFor();
-  assert.match(await text(history), new RegExp(`${email.replace(/[.]/g, "\\.")} : « À examiner » → « Décision »`));
+  assert.ok((await text(history)).includes(`${email} : « À examiner » → « Décision »`), await text(history));
   assert.match(await text(history), /entrée dans le pipeline, première étape \(pas un déplacement\)/);
 
   // Stage settings: a new stage appears as a column; an empty stage can be deleted.
@@ -284,11 +261,12 @@ try {
   assert.equal(await acknowledge.isDisabled(), true, "an explicit acknowledgment is required");
   await guided.getByRole("checkbox", { name: "J'ai examiné les preuves de chaque critère." }).check();
   await acknowledge.click();
-  await guided.getByText(new RegExp(`Revue accusée le .* par ${email.replace(/[.]/g, "\\.")}\\.`)).waitFor();
+  await guided.getByText(new RegExp(`Revue accusée le .* par ${email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.`)).waitFor();
 
   const reportTool = panel.getByRole("group", { name: "Rapport de preuves (PDF)", exact: true });
   await reportTool.getByRole("button", { name: "Générer le rapport PDF", exact: true }).click();
-  const link = reportTool.getByRole("link", { name: /^Télécharger le PDF \(\d+ p\.\)$/ });
+  // Fetched with the session token (ADR 0001), then saved by the browser.
+  const link = reportTool.getByRole("button", { name: /^Télécharger le PDF \(\d+ p\.\)$/ });
   await link.waitFor();
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
   assert.equal(download.suggestedFilename(), "rapport-preuves-A-1.pdf");
@@ -318,16 +296,13 @@ try {
   assert.ok(!/score|\d+\s?%/i.test(content));
 
   // Clean up: deleting the account removes the organization and everything in it.
-  await page.goto(`${base}/account`);
-  const zone = page.locator("section", { has: page.getByRole("heading", { name: "Supprimer mon compte" }) });
-  await zone.getByLabel("Mot de passe actuel", { exact: true }).fill(password);
-  await zone.getByRole("button", { name: "Supprimer définitivement mon compte", exact: true }).click();
-  await page.getByText("Votre compte et ses données personnelles ont été supprimés.", { exact: true }).waitFor();
+  await deleteThroughSpace(page, email);
 
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(cspViolations, []);
   console.log("pipeline-smoke: drag-and-drop and keyboard moves with history and no e-mail, stage settings, comparison without a winner, guided review acknowledged, PDF report downloaded and inspected passed");
 } finally {
+  await deleteUser(email).catch(() => undefined);
   await browser.close();
 }

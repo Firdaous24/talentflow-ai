@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
-import { completeSecondFactor } from "./mfa.mjs";
+import { accountFor, allowTesting, deleteThroughSpace, deleteUser, testEmail } from "./clerk.mjs";
 
 // Review captures of the phase 10 screens, light and dark, in French: a candidate's
 // recommendations (ordered by documented counts, ties grouped) and the evidence of one,
@@ -12,7 +12,6 @@ const base = process.env.APP_URL ?? "http://host.docker.internal:5173";
 const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
 const out = process.env.OUT_DIR ?? "/out";
 const run = Date.now().toString(36);
-const password = "a long fictional passphrase for screenshots";
 const OFFERS = {
   backend: "Backend Developer\nRequired qualifications:\n- Python\n- Docker\n- Fluent English\nPreferred qualifications:\n- Kubernetes\n- FastAPI\nTechnical environment: PostgreSQL, Redis\n",
   platform: "Platform Engineer\nRequired qualifications:\n- Docker\nPreferred qualifications:\n- Kubernetes\n",
@@ -39,38 +38,18 @@ const browser = await chromium.launch({ headless: true });
 
 async function newPage() {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
+  await allowTesting(context);
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
   return page;
 }
 
-async function token(email) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const { messages = [] } = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json();
-    for (const summary of messages) {
-      const match = (await (await fetch(`${mailpit}/api/v1/message/${summary.ID}`)).json()).Text?.match(/\/verify-email\?token=([A-Za-z0-9_-]+)/);
-      if (match) return match[1];
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error("no verification e-mail");
-}
-
-async function signUp(page, role, email) {
-  await page.goto(`${base}/register/${role}`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("checkbox", { name: /^J'accepte/ }).check();
-  await page.getByRole("button", { name: "Créer mon compte", exact: true }).click();
-  await page.getByRole("heading", { name: "Vérifiez votre boîte de réception" }).waitFor();
-  await page.goto(`${base}/verify-email?token=${await token(email)}`);
-  await page.getByRole("button", { name: "Confirmer mon adresse" }).click();
-  await page.getByText("Adresse confirmée. Vous pouvez vous connecter.").waitFor();
-  await page.goto(`${base}/login`);
-  await page.getByLabel("Adresse e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await completeSecondFactor(page, email);
+const accounts = new Map(); // page -> fictional address.
+async function signUp(page, role, label) {
+  const email = testEmail(label);
+  accounts.set(page, email);
+  await accountFor(page, email, role);
+  return email;
 }
 
 async function notificationsOn(page) {
@@ -116,7 +95,7 @@ const pages = [];
 try {
   const recruiter = await newPage();
   pages.push(recruiter);
-  await signUp(recruiter, "recruiter", `screens-discovery-${run}@example.com`);
+  await signUp(recruiter, "recruiter", "screens-discovery");
   await recruiter.getByLabel("Nom de l'organisation", { exact: true }).fill("Atlas Recrutement (fictif)");
   await recruiter.getByRole("button", { name: "Créer l'organisation" }).click();
   await recruiter.getByRole("list", { name: "Organisation" }).getByText("Atlas Recrutement (fictif)").waitFor();
@@ -128,7 +107,7 @@ try {
     const page = await newPage();
     pages.push(page);
     talents[item.key] = page;
-    await signUp(page, "candidate", `screens-talent-${item.key}-${run}@example.com`);
+    await signUp(page, "candidate", `screens-talent-${item.key}`);
     const renderer = await page.context().newPage();
     await renderer.setContent(cv(index + 1, item.skills));
     const pdf = await renderer.pdf({ format: "A4" });
@@ -202,14 +181,12 @@ try {
   }
 
   for (const page of [...Object.values(talents), recruiter]) {
-    await page.evaluate(() => localStorage.clear());
+    await page.evaluate(() => ["talentflow-theme", "talentflow-language"].forEach((key) => localStorage.removeItem(key)));
     await page.goto(`${base}/account`);
-    const zone = page.locator("section", { has: page.getByRole("heading", { name: "Supprimer mon compte" }) });
-    await zone.getByLabel("Mot de passe actuel", { exact: true }).fill(password);
-    await zone.getByRole("button", { name: "Supprimer définitivement mon compte" }).click();
-    await page.getByText("Votre compte et ses données personnelles ont été supprimés.").waitFor();
+    await deleteThroughSpace(page, accounts.get(page));
   }
   console.log(`screenshots written to ${out}; the fictional accounts and their organization were deleted`);
 } finally {
+  for (const email of accounts.values()) await deleteUser(email).catch(() => undefined);
   await browser.close();
 }

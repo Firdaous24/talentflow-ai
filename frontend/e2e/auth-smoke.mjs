@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { completeSecondFactor } from "./mfa.mjs";
+import { allowTesting, backendApi, base, deleteUser, enrolTotpThroughProfile, reverifyWithTotp, sessionToken, signInThroughForm, signUpThroughForm, testEmail } from "./clerk.mjs";
+import { clerkHost } from "./platform.mjs";
 
-// Accounts against the real stack (nginx -> FastAPI -> PostgreSQL, e-mails in
-// Mailpit): sign-up with a role choice, e-mail verification, sign-in, sign-out,
-// session revocation and account deletion, in French then in English. The demo
-// must keep working without an account. Fictional addresses only (example.com).
-const base = process.env.APP_URL ?? "http://host.docker.internal:5173";
-const mailpit = process.env.MAILPIT_URL ?? "http://host.docker.internal:8025";
-const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const password = "a long fictional passphrase for e2e";
+// Accounts with Clerk (ADR 0001) against the real stack (nginx -> FastAPI -> PostgreSQL) and a
+// Clerk development instance in test mode: sign-up in Clerk's embedded form (e-mail code 424242),
+// onboarding (role, terms, consents), the session token on every API call and no cookie
+// credential, sign-out, sign-in, and deletion here and in Clerk; in French for a candidate, then
+// in English for a recruiter, who enrols an authenticator app in Clerk's security settings and
+// confirms it before reaching any data. The demo keeps working without an account.
+// Fictional addresses only (+clerk_test@example.com).
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await allowTesting(context);
 const page = await context.newPage();
-page.setDefaultTimeout(20000);
+page.setDefaultTimeout(30000);
 const pageErrors = [];
 const externalRequests = [];
 const cspViolations = [];
@@ -22,45 +23,27 @@ page.on("console", (message) => {
   if (/Content Security Policy/i.test(message.text())) cspViolations.push(message.text());
 });
 page.on("request", (request) => {
-  if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(base).origin) externalRequests.push(request.url());
+  const url = new URL(request.url());
+  if (/^https?:$/.test(url.protocol) && url.origin !== new URL(base).origin && !clerkHost(url.hostname)) externalRequests.push(url.origin);
 });
+const candidate = testEmail("candidate");
+const recruiter = testEmail("recruiter");
 
-async function mailFor(email, path) {
+async function api(method, path, { token = true, data } = {}) {
+  const headers = token ? { Authorization: `Bearer ${await sessionToken(page)}` } : {};
+  return page.request.fetch(`${base}${path}`, { method, headers, data });
+}
+
+async function clerkUserExists(email) {
+  return ((await backendApi("GET", `/users?email_address=${encodeURIComponent(email)}`)) ?? []).length > 0;
+}
+
+async function until(check, what) {
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const search = await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
-    const { messages = [] } = await search.json();
-    for (const summary of messages) {
-      const message = await (await fetch(`${mailpit}/api/v1/message/${summary.ID}`)).json();
-      const match = message.Text?.match(new RegExp(`${path}\\?token=([A-Za-z0-9_-]+)`));
-      if (match) return { token: match[1], subject: message.Subject };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (await check()) return;
+    await page.waitForTimeout(500);
   }
-  throw new Error(`No ${path} e-mail for ${email}`);
-}
-
-async function signUp({ email, roleLink, formHeading, submit, sent }) {
-  await page.goto(`${base}/register`);
-  await page.getByRole("link", { name: roleLink }).click();
-  await page.getByRole("heading", { name: formHeading, exact: true }).waitFor();
-  await page.getByLabel(/^(Adresse e-mail|E-mail address)$/).fill(email);
-  await page.getByLabel(/^(Mot de passe|Password)$/).fill(password);
-  await page.getByRole("checkbox", { name: /^(J'accepte|I accept)/ }).check();
-  const response = page.waitForResponse((item) => new URL(item.url()).pathname === "/api/v2/auth/register");
-  await page.getByRole("button", { name: submit, exact: true }).click();
-  assert.equal((await response).status(), 202);
-  await page.getByRole("heading", { name: sent, exact: true }).waitFor();
-}
-
-async function signIn(email, submit) {
-  await page.goto(`${base}/login`);
-  await page.getByLabel(/^(Adresse e-mail|E-mail address)$/).fill(email);
-  await page.getByLabel(/^(Mot de passe|Password)$/).fill(password);
-  await page.getByRole("button", { name: submit, exact: true }).click();
-}
-
-async function status(path) {
-  return (await page.request.get(`${base}${path}`)).status();
+  throw new Error(`timed out: ${what}`);
 }
 
 try {
@@ -70,84 +53,74 @@ try {
   const banner = page.getByRole("note");
   assert.match(await banner.innerText(), /Version de démonstration/i);
   assert.match(await banner.innerText(), /Maroc/);
-  assert.equal(await page.locator("html").getAttribute("data-theme") !== null, true);
 
-  // French candidate: role choice, sign-up, verification, sign-in.
-  const candidate = `candidate-${run}@example.com`;
+  // French candidate: Clerk's form, the e-mail code, then our onboarding.
   await page.getByRole("main").getByRole("link", { name: "Créer un compte", exact: true }).click();
-  await page.getByRole("heading", { name: "Quel espace voulez-vous ouvrir ?" }).waitFor();
-  await signUp({ email: candidate, roleLink: /^Je suis candidat·e/, formHeading: "Inscription candidat·e", submit: "Créer mon compte", sent: "Vérifiez votre boîte de réception" });
-
-  await signIn(candidate, "Se connecter");
-  await page.getByText("Confirmez d'abord votre adresse e-mail.", { exact: true }).waitFor();
-  assert.equal(await status("/api/v2/auth/me"), 401);
-
-  const verification = await mailFor(candidate, "/verify-email");
-  assert.equal(verification.subject, "Confirmez votre adresse e-mail");
-  await page.goto(`${base}/verify-email?token=${verification.token}`);
-  await page.getByRole("button", { name: "Confirmer mon adresse", exact: true }).click();
-  await page.getByText("Adresse confirmée. Vous pouvez vous connecter.", { exact: true }).waitFor();
-
-  await signIn(candidate, "Se connecter");
+  await page.getByRole("heading", { level: 1, name: "Créer un compte" }).waitFor();
+  await page.getByText("Avec une adresse e-mail ou un compte Google. Votre rôle se choisit juste après.", { exact: true }).waitFor();
+  await signUpThroughForm(page, candidate);
+  await page.getByRole("heading", { level: 1, name: "Quel espace voulez-vous ouvrir ?" }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/onboarding");
+  assert.equal((await api("GET", "/api/v2/me/account")).status(), 403, "no local account before onboarding");
+  await page.getByRole("button", { name: "Ouvrir mon espace", exact: true }).click();
+  await page.getByText("Cette case est nécessaire pour créer un compte.", { exact: true }).waitFor();
+  await page.getByRole("radio", { name: /Je suis candidat·e/ }).check();
+  await page.getByRole("checkbox", { name: /J'accepte les conditions d'utilisation/ }).check();
+  await page.getByRole("button", { name: "Ouvrir mon espace", exact: true }).click();
   await page.getByRole("heading", { level: 1, name: "Bonjour", exact: true }).waitFor();
   await page.getByText("Espace candidat", { exact: true }).waitFor();
-  await page.getByText(`Connecté·e en tant que ${candidate}`, { exact: true }).waitFor();
-  const session = (await context.cookies()).find((cookie) => cookie.name === "tf_session");
-  assert.ok(session, "session cookie set");
-  assert.equal(session.httpOnly, true);
-  assert.equal(session.sameSite, "Lax");
-  assert.equal(await page.evaluate(() => document.cookie.includes("tf_session")), false, "session cookie hidden from JavaScript");
-  assert.equal(await status("/api/v2/candidate/overview"), 200);
-  assert.equal(await status("/api/v2/orgs"), 403, "candidates cannot use recruiter routes");
+  await page.getByText(`Connecté·e en tant que ${candidate.toLowerCase()}`, { exact: true }).waitFor();
 
-  // The session survives a reload; sign-out revokes it server-side.
+  // The session token is the only credential: Clerk's cookies alone open nothing, no CSRF token exists.
+  assert.equal((await api("GET", "/api/v2/candidate/overview")).status(), 200);
+  assert.equal((await api("GET", "/api/v2/orgs")).status(), 403, "candidates cannot use recruiter routes");
+  assert.equal((await api("GET", "/api/v2/me/account", { token: false })).status(), 401, "a cookie is never a credential");
+  assert.equal((await api("PUT", "/api/v2/me/consents/marketing", { data: { granted: true } })).status(), 200, "no CSRF token needed with a bearer token");
+  assert.equal((await api("PUT", "/api/v2/me/consents/marketing", { token: false, data: { granted: false } })).status(), 401);
+
+  // The session survives a reload; sign-out goes through Clerk.
   await page.reload();
   await page.getByRole("heading", { level: 1, name: "Bonjour", exact: true }).waitFor();
   await page.getByRole("button", { name: "Se déconnecter", exact: true }).click();
   await page.getByText("Vous êtes déconnecté·e.", { exact: true }).waitFor();
-  assert.equal(await status("/api/v2/auth/me"), 401);
-  await context.addCookies([{ ...session, url: base, domain: undefined, path: undefined }]);
-  assert.equal(await status("/api/v2/auth/me"), 401, "a copied cookie is useless after sign-out");
-  await context.clearCookies({ name: "tf_session" });
+  assert.equal(await page.evaluate(() => window.Clerk?.session ?? null), null);
 
-  // An unsafe request without the CSRF token is refused.
-  const forged = await page.request.post(`${base}/api/v2/auth/logout`);
-  assert.equal(forged.status(), 403);
-  assert.equal((await forged.json()).detail.code, "csrf_failed");
-
-  // Account deletion needs the password, then the account is gone.
-  await signIn(candidate, "Se connecter");
+  // Sign in again in Clerk's form, then delete the account: here and in Clerk.
+  await page.goto(`${base}/login`);
+  await page.getByRole("heading", { level: 1, name: "Se connecter", exact: true }).waitFor();
+  await signInThroughForm(page, candidate);
   await page.getByRole("heading", { level: 1, name: "Bonjour", exact: true }).waitFor();
   const zone = page.locator("section", { has: page.getByRole("heading", { name: "Supprimer mon compte" }) });
-  await zone.getByLabel("Mot de passe actuel", { exact: true }).fill("not the password at all");
-  await zone.getByRole("button", { name: "Supprimer définitivement mon compte", exact: true }).click();
-  await zone.getByText("Mot de passe incorrect. Le compte n'a pas été supprimé.", { exact: true }).waitFor();
-  await zone.getByLabel("Mot de passe actuel", { exact: true }).fill(password);
+  await zone.getByText("Par sécurité, il peut vous être demandé de confirmer votre identité juste avant.", { exact: true }).waitFor();
   await zone.getByRole("button", { name: "Supprimer définitivement mon compte", exact: true }).click();
   await page.getByText("Votre compte et ses données personnelles ont été supprimés.", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/welcome");
-  await signIn(candidate, "Se connecter");
-  await page.getByText("Adresse e-mail ou mot de passe incorrect.", { exact: true }).waitFor();
+  await until(async () => !(await clerkUserExists(candidate)), "the Clerk user deleted with the account");
 
   // English recruiter: the language switch is explicit and stored on click.
-  await page.goto(`${base}/welcome`);
   await page.getByRole("button", { name: "English", exact: true }).click();
   await page.getByRole("heading", { level: 1, name: "Hiring decisions grounded in evidence." }).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("talentflow-language")), "en");
-  const recruiter = `recruiter-${run}@example.com`;
-  await signUp({ email: recruiter, roleLink: /^I am recruiting/, formHeading: "Recruiter sign-up", submit: "Create my account", sent: "Check your inbox" });
-  const recruiterMail = await mailFor(recruiter, "/verify-email");
-  assert.equal(recruiterMail.subject, "Confirm your e-mail address");
-  await page.goto(`${base}/verify-email?token=${recruiterMail.token}`);
-  await page.getByRole("button", { name: "Confirm my address", exact: true }).click();
-  await page.getByText("Address confirmed. You can now sign in.", { exact: true }).waitFor();
-  await signIn(recruiter, "Sign in");
-  // Phase 11: nothing of the recruiter space is reachable before the second factor.
+  await page.goto(`${base}/register`);
+  await page.getByRole("heading", { level: 1, name: "Create an account" }).waitFor();
+  await signUpThroughForm(page, recruiter);
+  await page.getByRole("heading", { level: 1, name: "Which space do you want to open?" }).waitFor();
+  await page.getByRole("radio", { name: /I am recruiting/ }).check();
+  await page.getByRole("checkbox", { name: /I accept the terms of use/ }).check();
+  await page.getByRole("button", { name: "Open my space", exact: true }).click();
+
+  // Decision D11: nothing of the recruiter space before an authenticator app is enrolled and verified.
   await page.getByRole("heading", { level: 1, name: "Two-factor authentication", exact: true }).waitFor();
-  assert.equal(await status("/api/v2/orgs"), 403, "no recruiter data before the second factor");
-  await completeSecondFactor(page, recruiter, "en");
+  await page.getByRole("heading", { name: "Set up your authenticator app" }).waitFor();
+  const gated = await api("GET", "/api/v2/orgs");
+  assert.equal(gated.status(), 403);
+  assert.equal((await gated.json()).detail.code, "mfa_required");
+  await enrolTotpThroughProfile(page, recruiter);
+  await page.getByRole("button", { name: "Confirm with a code", exact: true }).click();
+  await reverifyWithTotp(page, recruiter);
+  await page.getByRole("heading", { level: 1, name: "Hello", exact: true }).waitFor();
   await page.getByText("Recruiter space", { exact: true }).waitFor();
-  assert.equal(await status("/api/v2/candidate/overview"), 403, "recruiters cannot use candidate routes");
+  assert.equal((await api("GET", "/api/v2/candidate/overview")).status(), 403, "recruiters cannot use candidate routes");
   await page.getByLabel("Organization name", { exact: true }).fill("Fictional Hiring Co");
   await page.getByRole("button", { name: "Create the organization", exact: true }).click();
   const organizations = page.getByRole("list", { name: "Organization" });
@@ -155,20 +128,20 @@ try {
   await organizations.getByText("1 member", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByText("You are signed out.", { exact: true }).waitFor();
-  assert.equal(await status("/api/v2/orgs"), 401);
-  // Clean up: the fictional recruiter and its organization are deleted, like every other test account.
-  await signIn(recruiter, "Sign in");
-  await completeSecondFactor(page, recruiter, "en");
-  await page.getByText("Recruiter space", { exact: true }).waitFor();
+
+  // Signing in again asks Clerk for the authenticator code; then the account is deleted.
+  await page.goto(`${base}/login`);
+  await signInThroughForm(page, recruiter);
+  await page.getByRole("heading", { level: 1, name: "Hello", exact: true }).waitFor();
   const recruiterZone = page.locator("section", { has: page.getByRole("heading", { name: "Delete my account" }) });
-  await recruiterZone.getByLabel("Current password", { exact: true }).fill(password);
   await recruiterZone.getByRole("button", { name: "Permanently delete my account", exact: true }).click();
   await page.getByText("Your account and its personal data have been deleted.", { exact: true }).waitFor();
+  await until(async () => !(await clerkUserExists(recruiter)), "the recruiter's Clerk user deleted");
 
-  // Narrow screens: the role choice fits without horizontal scrolling.
+  // Narrow screens: Clerk's sign-up form fits without horizontal scrolling.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/register`);
-  await page.getByRole("heading", { name: "Which space do you want to open?" }).waitFor();
+  await page.locator("input[name=emailAddress]").waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no horizontal overflow on mobile");
   await page.setViewportSize({ width: 1280, height: 900 });
 
@@ -179,9 +152,10 @@ try {
   await page.getByRole("link", { name: "My account", exact: true }).waitFor();
 
   assert.deepEqual(pageErrors, []);
-  assert.deepEqual(externalRequests, []);
+  assert.deepEqual([...new Set(externalRequests)], []);
   assert.deepEqual(cspViolations, []);
-  console.log("auth-smoke: FR candidate and EN recruiter sign-up, verification, sign-in, sign-out, revocation, CSRF and deletion passed");
+  console.log("auth-smoke: FR candidate and EN recruiter sign-up in Clerk, onboarding, bearer token, second factor, sign-out, sign-in and deletion here and in Clerk passed");
 } finally {
+  for (const email of [candidate, recruiter]) await deleteUser(email).catch(() => undefined);
   await browser.close();
 }

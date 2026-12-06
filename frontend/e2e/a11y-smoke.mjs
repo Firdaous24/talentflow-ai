@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "playwright";
-import { Api, base, mail, PASSWORD, run, until, watchedPage } from "./platform.mjs";
+import { allowTesting, createUser, deleteUser, enrolTotp, signIn, testEmail } from "./clerk.mjs";
+import { Api, base, run, until, watchedPage } from "./platform.mjs";
 
 // Phase 11: automated accessibility checks (axe-core, WCAG 2.2 A and AA rules) on every screen:
-// public pages, the candidate space, the recruiter space (second factor included) and the demo
-// workbench, in French and in Arabic (right to left), light and dark. The axe script is
-// evaluated through the DevTools protocol, so the page's strict CSP stays untouched.
-// Fictional accounts (example.com), deleted at the end. Fails on any violation.
+// public pages with Clerk's embedded forms, onboarding, the candidate space, the recruiter space
+// (second factor included) and the demo workbench, in French and in Arabic (right to left),
+// light and dark. The axe script is evaluated through the DevTools protocol, so the page's strict
+// CSP stays untouched. Fictional accounts (+clerk_test@example.com), deleted here and in Clerk at
+// the end. Fails on any violation.
 const require = createRequire(import.meta.url);
 const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -18,7 +20,9 @@ let audited = 0;
 const browser = await chromium.launch({ headless: true });
 
 async function newContext() {
-  return browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  await allowTesting(context);
+  return context;
 }
 
 async function settle(page) {
@@ -54,7 +58,7 @@ try {
   // Candidate: a confirmed CV, a job post with its coverage, visible to recruiters, notifications on.
   const candidateContext = await newContext();
   const candidate = new Api(candidateContext);
-  await candidate.signUp(`a11y-candidate-${run}@example.com`, "candidate");
+  await candidate.signUp(testEmail("a11y-candidate"), "candidate");
   removals.push(() => candidate.remove());
   const { target } = await candidate.candidate({ number: 1, skills: ["Python", "Docker", "FastAPI"] });
   await candidate.consent("recruiter_visibility");
@@ -63,36 +67,45 @@ try {
   // Recruiter: second factor enrolled, a public offer, three imported CVs ranked.
   const recruiterContext = await newContext();
   const recruiter = new Api(recruiterContext);
-  await recruiter.signUp(`a11y-recruiter-${run}@example.com`, "recruiter");
+  await recruiter.signUp(testEmail("a11y-recruiter"), "recruiter");
   removals.push(() => recruiter.remove());
   await recruiter.consent("notifications");
   const { job, matches } = await recruiter.recruiter({ organization: `Fictional A11y Co ${run}`, cvs: [["Python", "Docker", "FastAPI"], ["Python"], ["Docker", "Kubernetes"]], publish: true });
   await until(async () => (await candidate.call("GET", "/api/v2/me/recommendations")).groups?.length > 0, "the candidate's recommendation computed");
   await candidate.call("POST", "/api/v2/me/applications", { job_id: job });
 
-  // The two second-factor screens: a recruiter who never enrolled, and an enrolled one signing in again.
+  // The two second-factor screens: a recruiter who never enrolled (Clerk's security settings),
+  // and one who enrolled in this session without verifying it yet (the confirmation button).
   const enrolContext = await newContext();
   const enrolling = new Api(enrolContext);
-  enrolling.email = `a11y-enrol-${run}@example.com`;
-  await enrolling.call("POST", "/api/v2/auth/register", { email: enrolling.email, password: PASSWORD, role: "recruiter", locale: "fr", accept_terms: true, marketing: false });
-  await enrolling.call("POST", "/api/v2/auth/verify-email", { token: (await mail(enrolling.email)).token });
-  await enrolling.signIn({ secondFactor: false });
+  await enrolling.signUp(testEmail("a11y-enrol"), "recruiter", "fr", { secondFactor: false });
   removals.push(() => enrolling.remove());
   const verifyContext = await newContext();
   const verifying = new Api(verifyContext);
-  verifying.email = recruiter.email;
-  await verifying.signIn({ secondFactor: false });
+  await verifying.signUp(testEmail("a11y-verify"), "recruiter", "fr", { secondFactor: false });
+  removals.push(() => verifying.remove());
+  await enrolTotp(verifying.page, verifying.email);
+
+  // Onboarding: a Clerk user without a local account yet.
+  const onboardingContext = await newContext();
+  const newcomer = testEmail("a11y-newcomer");
+  removals.push(() => deleteUser(newcomer));
+  await createUser(newcomer);
+  const onboardingPage = await onboardingContext.newPage();
+  await signIn(onboardingPage, newcomer);
+  await onboardingPage.close();
 
   const anonymousContext = await newContext();
   const contexts = [
     [anonymousContext, [
-      ["home", "/welcome"], ["role choice", "/register"], ["candidate sign-up", "/register/candidate"], ["recruiter sign-up", "/register/recruiter"],
-      ["sign-in", "/login"], ["forgotten password", "/forgot-password"], ["new password", "/reset-password"], ["e-mail confirmation", "/verify-email"],
+      ["home", "/welcome"], ["sign-up (Clerk)", "/register"], ["sign-in (Clerk)", "/login"],
       ["terms", "/legal/terms"], ["privacy", "/legal/privacy"], ["claim link", "/claim"],
     ]],
+    [onboardingContext, [["onboarding", "/onboarding"]]],
     [candidateContext, [
       ["candidate overview", "/account"], ["CV", "/account/cv"], ["job posts", "/account/offers"], ["coverage", `/account/offers/${target}`],
       ["recommendations", "/account/recommendations"], ["recommendation", `/account/recommendations/${job}`], ["candidate notifications", "/account/notifications"],
+      ["sign-in and security (Clerk)", "/account/security"],
     ]],
     [enrolContext, [["second factor: enrolment", "/account"]]],
     [verifyContext, [["second factor: verification", "/account"]]],
